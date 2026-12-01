@@ -65,6 +65,9 @@ class Venda(db.Model):
     pagamentos = db.relationship('VendaPagamento', backref='venda', lazy=True, cascade='all, delete-orphan',
                                  order_by='VendaPagamento.id')
     itens = db.relationship('ItemVenda', backref='venda', lazy=True)
+    cupom_id = db.Column(db.Integer, db.ForeignKey('cupom.id'), nullable=True, index=True)
+    desconto_cupom = db.Column(db.Float, nullable=True)    # já está dentro dos preços dos itens (só para mostrar)
+    cupom = db.relationship('Cupom')
 
 class ItemVenda(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -442,6 +445,9 @@ class Pedido(db.Model):
     codigo = db.Column(db.String(16), nullable=True, unique=True)    # link do cliente: /loja/p/<codigo>
     entrega = db.Column(db.String(120), nullable=True)               # bloco/apto
     pagamento = db.Column(db.String(30), nullable=True)              # como o cliente disse que vai pagar
+    cupom_id = db.Column(db.Integer, db.ForeignKey('cupom.id'), nullable=True, index=True)
+    desconto_cupom = db.Column(db.Float, nullable=True)    # já está dentro dos preços dos itens
+    cupom = db.relationship('Cupom')
     cliente = db.relationship('Cliente')
     venda = db.relationship('Venda')
     usuario = db.relationship('Usuario')
@@ -650,3 +656,48 @@ class SorteioInscricao(db.Model):
     sorteado_em = db.Column(db.DateTime, nullable=True)       # foi tirado no sorteio (o último é o ganhador)
     cliente = db.relationship('Cliente')
     __table_args__ = (db.UniqueConstraint('sorteio_id', 'cliente_id', name='uq_sorteio_cliente'),)
+
+
+# ---------------------------------------------------------------- Cupons de desconto
+
+class Cupom(db.Model):
+    """Código que o cliente digita (PDV ou loja) para ganhar desconto em % ou em R$.
+    O desconto é repartido entre os itens que entram no cupom (custo e margem por item continuam certos)."""
+    id = db.Column(db.Integer, primary_key=True)
+    codigo = db.Column(db.String(20), nullable=False, unique=True)     # sempre MAIÚSCULO, sem espaços
+    descricao = db.Column(db.String(120), nullable=True)               # só para você lembrar do que é
+    tipo = db.Column(db.String(10), nullable=False, default='percentual')   # percentual | valor
+    valor = db.Column(db.Float, nullable=False)                        # 10 = 10% ou R$ 10,00
+    minimo = db.Column(db.Float, nullable=False, default=0.0)          # compra mínima (total do carrinho)
+    inicio = db.Column(db.Date, nullable=True)
+    fim = db.Column(db.Date, nullable=True)
+    ativo = db.Column(db.Boolean, nullable=False, default=True)
+    no_pdv = db.Column(db.Boolean, nullable=False, default=True)
+    na_loja = db.Column(db.Boolean, nullable=False, default=True)
+    acumula = db.Column(db.Boolean, nullable=False, default=False)     # vale também em combo/promoção/Black
+    limite_total = db.Column(db.Integer, nullable=True)                # usos no total (vazio = sem limite)
+    limite_cliente = db.Column(db.Integer, nullable=True)              # usos por cliente (vazio = sem limite)
+    criado_em = db.Column(db.DateTime, nullable=False, default=datetime.now)
+    usos = db.relationship('CupomUso', backref='cupom', lazy='dynamic')
+
+    @property
+    def titulo(self):
+        if self.tipo == 'valor':
+            return f'R$ {self.valor:.2f} de desconto'.replace('.', ',')
+        return f'{self.valor:g}% de desconto'.replace('.', ',')
+
+
+class CupomUso(db.Model):
+    """Cada vez que um cupom foi usado (pedido da loja ou venda no PDV). Cancelado não conta no limite."""
+    __tablename__ = 'cupom_uso'
+    id = db.Column(db.Integer, primary_key=True)
+    cupom_id = db.Column(db.Integer, db.ForeignKey('cupom.id'), nullable=False, index=True)
+    cliente_id = db.Column(db.Integer, db.ForeignKey('cliente.id'), nullable=True, index=True)
+    pedido_id = db.Column(db.Integer, db.ForeignKey('pedido.id'), nullable=True, index=True)
+    venda_id = db.Column(db.Integer, db.ForeignKey('venda.id'), nullable=True, index=True)
+    desconto = db.Column(db.Float, nullable=False, default=0.0)
+    data = db.Column(db.DateTime, nullable=False)
+    cancelado = db.Column(db.Boolean, nullable=False, default=False)
+    cliente = db.relationship('Cliente')
+    pedido = db.relationship('Pedido')
+    venda = db.relationship('Venda')

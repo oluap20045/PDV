@@ -76,15 +76,65 @@
         });
     }
 
-    function desenhar() {
+    // cupom: o servidor calcula (POST /loja/cupom) a cada mudança do carrinho; o mesmo cálculo vale no pedido
+    const URL_CUPOM = document.getElementById('form-pedido').dataset.cupom || 'cupom';
+    const cupom = {codigo: '', ok: false, desconto: 0, titulo: '', timer: null, seq: 0};
+    function statusCupom(texto, ok) {
+        const el = $('#cupom-status');
+        el.textContent = texto || '';
+        el.className = 'cupom-status ' + (ok ? 'ok' : 'erro');
+    }
+    function mostrarCupom() {
+        const linha = $('#cupom-linha');
+        linha.hidden = !(cupom.codigo && cupom.ok);
+        $('#cupom-det').hidden = !linha.hidden;
+        if (!linha.hidden) {
+            linha.querySelector('strong').textContent = `🎟️ Cupom ${cupom.codigo}`;
+            linha.querySelector('small').textContent = cupom.titulo;
+            linha.querySelector('.economia').textContent = `− R$ ${reais(cupom.desconto)}`;
+        }
+    }
+    function conferirCupom(imediato) {
+        clearTimeout(cupom.timer);
+        if (!cupom.codigo) return;
+        cupom.timer = setTimeout(async () => {
+            const minha = ++cupom.seq;
+            let r;
+            try {
+                const resp = await fetch(URL_CUPOM, {method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({codigo: cupom.codigo, itens: Object.entries(carrinho).map(([id, qtd]) => ({id: +id, qtd}))})});
+                r = await resp.json().catch(() => ({}));
+            } catch (e) { r = {ok: false, erro: 'Sem conexão para conferir o cupom.'}; }
+            if (minha !== cupom.seq) return;
+            cupom.ok = !!r.ok;
+            cupom.desconto = r.ok ? r.desconto : 0;
+            cupom.titulo = r.titulo || '';
+            statusCupom(r.ok ? '' : (r.erro || 'Cupom inválido.'), r.ok);
+            if (r.ok) rastro('clique', 'Cupom aplicado: ' + cupom.codigo);
+            desenhar(true);
+        }, imediato ? 0 : 300);
+    }
+    function aplicarCupom(codigo) {
+        cupom.codigo = String(codigo || '').replace(/\s+/g, '').toUpperCase().slice(0, 20);
+        cupom.ok = false; cupom.desconto = 0;
+        $('#cupom-codigo').value = cupom.codigo;
+        guardar('loja-cupom', cupom.codigo);
+        if (!cupom.codigo) { statusCupom('', true); desenhar(true); return; }
+        statusCupom('Conferindo…', true);
+        conferirCupom(true);
+    }
+
+    function desenhar(semCupom) {
         Object.keys(produtos).forEach(controle);
         const ids = Object.keys(carrinho);
         const qtd = ids.reduce((s, id) => s + carrinho[id], 0);
         const r = combos();
         desenharCombos(r);
         const outro = temOutro();
-        const total = ids.reduce((s, id) => s + carrinho[id] * precoDe(id, outro), 0)
-            - r.grupos.reduce((s, g) => s + g.economia, 0);
+        const total = Math.max(ids.reduce((s, id) => s + carrinho[id] * precoDe(id, outro), 0)
+            - r.grupos.reduce((s, g) => s + g.economia, 0) - (cupom.ok ? cupom.desconto : 0), 0);
+        mostrarCupom();
+        if (!semCupom && cupom.codigo) conferirCupom();
         $('#barra').hidden = !qtd;
         $('#barra-qtd').textContent = qtd;
         $('#barra-total').textContent = reais(total);
@@ -195,6 +245,7 @@
             pagamento: (form.querySelector('input[name="pagamento"]:checked') || {}).value || '',
             site: f.site.value,
             itens: Object.entries(carrinho).map(([id, qtd]) => ({id: +id, qtd})),
+            cupom: cupom.ok ? cupom.codigo : '',
         };
         if (dados.nome.length < 2) return erro('Informe seu nome.');
         if (dados.whatsapp && !/^\d{10,11}$/.test(dados.whatsapp.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''))) return erro('Confira o celular: DDD + número (ou deixe em branco).');
@@ -211,9 +262,10 @@
             const resp = await r.json().catch(() => ({}));
             if (r.ok && resp.url) {
                 const total = Object.entries(carrinho).reduce((s, [id, q]) => s + q * produtos[id].preco, 0)
-                    - combos().grupos.reduce((s, g) => s + g.economia, 0);
+                    - combos().grupos.reduce((s, g) => s + g.economia, 0) - (cupom.ok ? cupom.desconto : 0);
                 rastro('pedido', 'R$ ' + reais(total));
                 guardar('loja-carrinho', {});
+                guardar('loja-cupom', '');
                 window.location.href = resp.url;
                 return;
             }
@@ -221,6 +273,11 @@
                 resp.faltou.forEach(x => {
                     if (produtos[x.id]) { produtos[x.id].max = x.disponivel; definir(x.id, Math.min(carrinho[x.id] || 0, x.disponivel)); }
                 });
+            }
+            if (resp.cupom_erro) {        // cupom deixou de valer (ex.: já usado por este cliente)
+                cupom.ok = false; cupom.desconto = 0;
+                statusCupom(resp.cupom_erro, false);
+                desenhar(true);
             }
             erro(resp.erro || 'Não deu para enviar. Tente de novo.');
         } catch (e) {
@@ -231,5 +288,13 @@
         }
     });
 
+    $('#cupom-aplicar').addEventListener('click', () => aplicarCupom($('#cupom-codigo').value));
+    $('#cupom-codigo').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); aplicarCupom($('#cupom-codigo').value); } });
+    $('#cupom-tirar').addEventListener('click', () => { aplicarCupom(''); $('#cupom-det').open = true; });
+
     desenhar();
+    // cupom no link (?cupom=NATAL10) ou guardado de antes
+    const doLink = new URLSearchParams(location.search).get('cupom');
+    const guardado = doLink || ler('loja-cupom', '');
+    if (guardado) { $('#cupom-det').open = true; aplicarCupom(guardado); }
 })();

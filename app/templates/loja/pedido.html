@@ -28,6 +28,10 @@
                 <span>R$ {{ ('%.2f'|format(b[1].quantidade * b[1].preco_unitario)).replace('.', ',') }}</span></li>
             {% endif %}
             {% endfor %}
+            {% if pedido.cupom_id and pedido.cupom and pedido.desconto_cupom %}
+            <li class="cupom-item"><span>🎟️ Cupom {{ pedido.cupom.codigo }} <small>(já descontado nos itens)</small></span>
+                <span class="economia">− R$ {{ ('%.2f'|format(pedido.desconto_cupom)).replace('.', ',') }}</span></li>
+            {% endif %}
             <li class="total"><span>Total</span><strong>R$ {{ ('%.2f'|format(pedido.total)).replace('.', ',') }}</strong></li>
         </ul>
     </section>

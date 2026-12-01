@@ -42,6 +42,8 @@ def create_app(config_class=Config):
     app.register_blueprint(main_blueprint)
     from app.pedidos import bp as pedidos_blueprint
     app.register_blueprint(pedidos_blueprint)
+    from app.cupons import bp as cupons_blueprint
+    app.register_blueprint(cupons_blueprint)
     from app.baixas import bp as baixas_blueprint
     app.register_blueprint(baixas_blueprint)
     from app.combos import bp as combos_blueprint

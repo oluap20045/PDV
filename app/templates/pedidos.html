@@ -42,6 +42,7 @@
                         {% else %}<span class="badge bg-success">Pronto para entregar</span>{% endif %}
                     {% elif p.status == 'entregue' %}<span class="badge bg-primary">Entregue</span>
                     {% else %}<span class="badge bg-secondary">Cancelado</span>{% endif %}
+                    {% if p.cupom_id and p.cupom %}<span class="badge bg-light text-success border ms-1" title="Desconto já está nos preços dos itens">🎟️ {{ p.cupom.codigo }} −R$ {{ '%.2f'|format(p.desconto_cupom or 0) }}</span>{% endif %}
                     <strong class="ms-2">R$ {{ '%.2f'|format(p.total) }}</strong>
                 </div>
             </div>

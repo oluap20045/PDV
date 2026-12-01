@@ -222,6 +222,8 @@ def cancelar_pedido(id):
     pedido = db.get_or_404(Pedido, id)
     if pedido.status == 'aberto':
         pedido.status = 'cancelado'
+        from app.cupons import cancelar_uso_do_pedido
+        cancelar_uso_do_pedido(pedido)          # cupom volta a valer para o cliente
         db.session.commit()
         flash(f'Pedido #{pedido.id} cancelado. O estoque reservado para ele foi liberado.', 'info')
     return redirect(url_for('pedidos.pedidos'))
@@ -232,6 +234,8 @@ def reabrir_pedido(id):
     pedido = db.get_or_404(Pedido, id)
     if pedido.status == 'cancelado':
         pedido.status = 'aberto'
+        from app.cupons import cancelar_uso_do_pedido
+        cancelar_uso_do_pedido(pedido, cancelado=False)
         db.session.commit()
         flash(f'Pedido #{pedido.id} reaberto.', 'info')
     return redirect(url_for('pedidos.pedidos'))

@@ -9,6 +9,7 @@ from flask_login import current_user
 from app.models import Produto, Venda, ItemVenda
 from app.models import GrupoConta, Conta, Lancamento, Fornecedor 
 from app.models import Compra, CompraItem, Cliente, Pedido
+from app.models import CupomUso
 from app.models import NOME_CONTA_VENDAS, FORMAS_PAGAMENTO, FORMA_A_PRAZO
 from app.models import (NOME_CONTA_TAXAS, FORMAS_CARTAO, FORMA_CREDITO, BANDEIRAS, MAX_PARCELAS,
                         TaxaPagamento, VendaPagamento, Empresa)
@@ -312,6 +313,18 @@ def venda_pdv():
                 linhas.append((produto, quantidade_vendida, preco, combo_id, grupo))
             # pedido da loja: o combo dela vale na entrega mesmo que não esteja ligado no PDV
             conferir_grupos(linhas, 'pdv', {it.combo_id for it in pedido.itens if it.combo_id} if pedido else ())
+            # cupom: o pedido da loja já veio com ele nos preços; no balcão, aplica agora e reparte nos itens
+            from app import cupons as cp
+            cupom, desconto_cupom = None, 0.0
+            if pedido is not None and pedido.cupom_id:
+                cupom, desconto_cupom = pedido.cupom, pedido.desconto_cupom or 0.0
+            elif (request.form.get('cupom') or '').strip():
+                cupom = cp.achar(request.form.get('cupom'))
+                cp.checar(cupom, 'pdv', cliente)
+                ld = [{'produto': pr, 'qtd': q, 'preco': pc, 'combo_id': ci, 'grupo': g} for pr, q, pc, ci, g in linhas]
+                desconto_cupom = cp.calcular(cupom, ld)
+                linhas = [(l['produto'], l['qtd'], l['preco'], l['combo_id'], l['grupo'])
+                          for l in cp.distribuir(cupom, ld, desconto_cupom)]
             precisa = {}
             for produto, q, _, _, _ in linhas:
                 precisa[produto] = precisa.get(produto, 0) + q
@@ -337,6 +350,14 @@ def venda_pdv():
             taxa_total, fiado_total = _lancar_pagamentos(nova_venda, cliente, pagamentos, data_da_venda, vencimento_fiado)
             if pedido is not None:
                 pedido.status, pedido.venda_id = 'entregue', nova_venda.id
+            if cupom is not None:
+                nova_venda.cupom_id, nova_venda.desconto_cupom = cupom.id, desconto_cupom
+                usos_pedido = CupomUso.query.filter_by(pedido_id=pedido.id).all() if pedido is not None else []
+                for u in usos_pedido:
+                    u.venda_id = nova_venda.id
+                if not usos_pedido:
+                    cp.registrar_uso(cupom, desconto_cupom, cliente_id=None if cliente.padrao else cliente.id,
+                                     venda_id=nova_venda.id)
             db.session.commit()
 
             msg = f'Venda #{nova_venda.id} de R$ {total_venda:.2f} para {cliente.nome} finalizada ({nova_venda.forma_pagamento})'
@@ -346,6 +367,8 @@ def venda_pdv():
                 msg += f' — R$ {fiado_total:.2f} no fiado, a receber em {vencimento_fiado.strftime("%d/%m/%Y")}'
             if pedido is not None:
                 msg += f' — pedido #{pedido.id} entregue'
+            if cupom is not None:
+                msg += f' — cupom {cupom.codigo}: R$ {desconto_cupom:.2f}'
             desconto = round(sum((i.preco_tabela - i.preco_unitario) * i.quantidade for i in nova_venda.itens
                                  if i.preco_tabela is not None), 2)
             if desconto > 0.009:
@@ -379,9 +402,13 @@ def venda_pdv():
             return redirect(url_for('pedidos.pedidos'))
         selecionado = pedido.cliente_id
         # item que veio em combo entra a preço de tabela: o PDV monta o combo de novo sozinho
+        # cupom que acumula com combo: o desconto está dentro do preço do combo, então vai o preço do pedido
+        manter = bool(pedido.cupom_id and pedido.cupom and pedido.cupom.acumula)
         pedido_js = {'id': pedido.id, 'itens': [{'id': str(it.produto_id), 'qtd': it.quantidade,
-                                                 'preco': None if it.combo_id else it.preco_unitario}
-                                                for it in pedido.itens]}
+                                                 'preco': None if it.combo_id and not manter else it.preco_unitario}
+                                                for it in pedido.itens],
+                     'cupom': ({'codigo': pedido.cupom.codigo, 'desconto': pedido.desconto_cupom}
+                               if pedido.cupom_id and pedido.cupom else None)}
     combos_pdv = [c for c in combos_validos('pdv') if tem_estoque(c, lambda p: p.quantidade)]
     if pedido is not None:
         # combo só da loja (ex.: "Trufa Artesanal 3 por 14") também entra, senão o pedido chega sem o desconto

@@ -149,9 +149,25 @@
         </form>
         <div id="carrinho-itens" class="carrinho-itens"></div>
         <div id="carrinho-combos" class="carrinho-combos"></div>
+        <div class="carrinho-cupom" id="cupom-box">
+            <details id="cupom-det">
+                <summary>🎟️ Tem cupom de desconto?</summary>
+                <div class="cupom-entrada">
+                    <input id="cupom-codigo" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20"
+                           placeholder="Código do cupom" aria-label="Código do cupom" aria-describedby="cupom-status">
+                    <button type="button" id="cupom-aplicar">Aplicar</button>
+                </div>
+            </details>
+            <div id="cupom-linha" class="combo-linha cupom-linha" hidden>
+                <div><strong></strong><small></small></div>
+                <span class="economia"></span>
+                <button type="button" id="cupom-tirar" class="cupom-tirar" aria-label="Tirar cupom">✕</button>
+            </div>
+            <p id="cupom-status" class="cupom-status" role="status"></p>
+        </div>
         <div class="carrinho-total">Total <strong>R$ <span id="carrinho-total">0,00</span></strong></div>
 
-        <form id="form-pedido" class="form-pedido" novalidate>
+        <form id="form-pedido" class="form-pedido" novalidate data-cupom="{{ url_for('loja.conferir_cupom') }}">
             <label>Seu nome
                 <input name="nome" autocomplete="name" required maxlength="150"></label>
             <label><span>Celular / WhatsApp <small>(opcional)</small></span>

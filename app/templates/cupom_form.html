@@ -1,0 +1,123 @@
+{% extends 'base.html' %}
+{% macro brl(v) %}R$ {{ ('{:,.2f}'.format(v)).replace(',', 'X').replace('.', ',').replace('X', '.') }}{% endmacro %}
+{% macro num(v) %}{{ ('%g'|format(v)).replace('.', ',') if v is not none else '' }}{% endmacro %}
+{% block content %}
+    {% set f = form %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h2 class="mb-0">{{ 'Cupom ' ~ cupom.codigo if cupom.id else 'Novo cupom' }}</h2>
+        <a href="{{ url_for('cupons.lista') }}" class="btn btn-outline-secondary btn-sm">Voltar aos cupons</a>
+    </div>
+
+    <form method="POST" class="card mb-4" style="max-width: 760px">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-12 col-md-5">
+                    <label class="form-label" for="codigo">Código</label>
+                    <input type="text" name="codigo" id="codigo" class="form-control font-monospace text-uppercase" required maxlength="20"
+                           value="{{ f.codigo if f else (cupom.codigo or '') }}" placeholder="NATAL10" autocomplete="off">
+                    <div class="form-text">O que o cliente digita. Letras e números, sem espaço.</div>
+                </div>
+                <div class="col-12 col-md-7">
+                    <label class="form-label" for="descricao">Descrição <small class="text-muted">(só para você)</small></label>
+                    <input type="text" name="descricao" id="descricao" class="form-control" maxlength="120"
+                           value="{{ f.descricao if f else (cupom.descricao or '') }}" placeholder="ex.: divulgação no grupo do condomínio">
+                </div>
+
+                {% set tipo = f.tipo if f else cupom.tipo %}
+                <div class="col-12 col-md-5">
+                    <span class="form-label d-block">Desconto</span>
+                    <div class="btn-group" role="group" aria-label="Tipo de desconto">
+                        <input type="radio" class="btn-check" name="tipo" id="tipo-pct" value="percentual" {{ 'checked' if tipo == 'percentual' }}>
+                        <label class="btn btn-outline-secondary btn-sm" for="tipo-pct">%</label>
+                        <input type="radio" class="btn-check" name="tipo" id="tipo-valor" value="valor" {{ 'checked' if tipo == 'valor' }}>
+                        <label class="btn btn-outline-secondary btn-sm" for="tipo-valor">R$</label>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label" for="valor"><span id="rot-valor">Quanto</span></label>
+                    <input type="text" name="valor" id="valor" class="form-control" inputmode="decimal" required
+                           value="{{ f.valor if f else num(cupom.valor) }}" placeholder="10">
+                </div>
+                <div class="col-6 col-md-4">
+                    <label class="form-label" for="minimo">Compra mínima (R$)</label>
+                    <input type="text" name="minimo" id="minimo" class="form-control" inputmode="decimal"
+                           value="{{ f.minimo if f else (num(cupom.minimo) if cupom.minimo else '') }}" placeholder="sem mínimo">
+                </div>
+
+                <div class="col-6 col-md-3">
+                    <label class="form-label" for="inicio">Vale de</label>
+                    <input type="date" name="inicio" id="inicio" class="form-control" value="{{ f.inicio if f else (cupom.inicio.isoformat() if cupom.inicio else '') }}">
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label" for="fim">até</label>
+                    <input type="date" name="fim" id="fim" class="form-control" value="{{ f.fim if f else (cupom.fim.isoformat() if cupom.fim else '') }}">
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label" for="limite_cliente">Usos por cliente</label>
+                    <input type="number" name="limite_cliente" id="limite_cliente" class="form-control" min="1"
+                           value="{{ f.limite_cliente if f else (cupom.limite_cliente or '') }}" placeholder="sem limite">
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label" for="limite_total">Usos no total</label>
+                    <input type="number" name="limite_total" id="limite_total" class="form-control" min="1"
+                           value="{{ f.limite_total if f else (cupom.limite_total or '') }}" placeholder="sem limite">
+                </div>
+
+                <div class="col-12">
+                    {% macro marca(nome, rotulo, ligado, dica='') %}
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="{{ nome }}" id="{{ nome }}" value="1" {{ 'checked' if ligado }}>
+                        <label class="form-check-label" for="{{ nome }}">{{ rotulo }}{% if dica %} <small class="text-muted">— {{ dica }}</small>{% endif %}</label>
+                    </div>
+                    {% endmacro %}
+                    {{ marca('na_loja', 'Vale na loja online', f.na_loja if f else cupom.na_loja) }}
+                    {{ marca('no_pdv', 'Vale no PDV (balcão)', f.no_pdv if f else cupom.no_pdv,
+                             'com limite por cliente, no balcão precisa escolher o cliente') }}
+                    {{ marca('acumula', 'Acumula com combo, promoção e Black Friday', f.acumula if f else cupom.acumula,
+                             'desmarcado, só os itens a preço cheio ganham desconto') }}
+                    {{ marca('ativo', 'Ligado', f.ativo if f else cupom.ativo) }}
+                </div>
+            </div>
+            <div class="mt-3"><button type="submit" class="btn btn-success">Salvar cupom</button></div>
+        </div>
+    </form>
+
+    {% if usos %}
+    <h5>Usos</h5>
+    <div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead><tr><th>Data</th><th>Cliente</th><th>Onde</th><th class="text-end">Desconto</th><th></th></tr></thead>
+        <tbody>
+        {% for u in usos %}
+        <tr class="{{ 'text-muted text-decoration-line-through' if u.cancelado }}">
+            <td class="text-nowrap">{{ u.data.strftime('%d/%m/%Y %H:%M') }}</td>
+            <td>{{ u.cliente.nome if u.cliente else 'Consumidor final' }}</td>
+            <td class="small">{% if u.pedido_id %}Pedido #{{ u.pedido_id }}{% if u.pedido and u.pedido.origem == 'loja' %} (loja){% endif %}{% endif %}
+                {%- if u.pedido_id and u.venda_id %} → {% endif %}{% if u.venda_id %}Venda nº {{ u.venda_id }}{% endif %}</td>
+            <td class="text-end text-nowrap">{{ brl(u.desconto) }}</td>
+            <td class="small">{% if u.cancelado %}<span class="badge bg-secondary text-decoration-none">pedido cancelado</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+    const rot = document.getElementById('rot-valor');
+    const valor = document.getElementById('valor');
+    const atualizar = () => {
+        const pct = document.getElementById('tipo-pct').checked;
+        rot.textContent = pct ? 'Quanto (%)' : 'Quanto (R$)';
+        valor.placeholder = pct ? '10' : '5,00';
+    };
+    document.querySelectorAll('input[name=tipo]').forEach((r) => r.addEventListener('change', atualizar));
+    atualizar();
+    const cod = document.getElementById('codigo');
+    cod.addEventListener('input', () => { const p = cod.selectionStart; cod.value = cod.value.toUpperCase().replace(/\s+/g, ''); cod.setSelectionRange(p, p); });
+})();
+</script>
+{% endblock %}

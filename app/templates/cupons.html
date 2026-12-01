@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+{% macro brl(v) %}R$ {{ ('{:,.2f}'.format(v)).replace(',', 'X').replace('.', ',').replace('X', '.') }}{% endmacro %}
+{% block content %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <h2 class="mb-0">Cupons de desconto</h2>
+        <a href="{{ url_for('cupons.editar') }}" class="btn btn-success">+ Novo cupom</a>
+    </div>
+    <p class="text-muted small">O cliente digita o código no carrinho da loja online, ou você digita no PDV.
+        O desconto é repartido entre os itens (a margem de cada item continua certa).
+        Por padrão o cupom <strong>não acumula</strong> com combo, promoção, Black Friday nem preço mexido à mão: só os itens a preço cheio ganham desconto.</p>
+
+    {% if not cupons %}
+        <div class="alert alert-light border">Nenhum cupom ainda. Exemplo: <strong>BEMVINDO10</strong> — 10% na primeira compra da loja, 1 por cliente.</div>
+    {% else %}
+    <div class="table-responsive">
+    <table class="table align-middle" data-ordenavel>
+        <thead><tr><th data-ordem="texto">Código</th><th data-ordem="num" class="text-end">Desconto</th><th>Regras</th><th>Vale em</th>
+            <th data-ordem="num" class="text-end">Usos</th><th data-ordem="num" class="text-end">Desconto dado</th><th>Situação</th><th></th></tr></thead>
+        <tbody>
+        {% for c in cupons %}
+        {% set st = stats[c.id] %}
+        <tr class="{{ '' if c.ativo else 'text-muted' }}">
+            <td data-v="{{ c.codigo }}"><a href="{{ url_for('cupons.editar', id=c.id) }}" class="fw-semibold font-monospace">{{ c.codigo }}</a>
+                {% if c.descricao %}<div class="small text-muted">{{ c.descricao }}</div>{% endif %}</td>
+            <td class="text-end text-nowrap" data-v="{{ c.valor }}">{{ ('%g%%'|format(c.valor)).replace('.', ',') if c.tipo == 'percentual' else brl(c.valor) }}</td>
+            <td class="small">
+                {% if c.minimo %}mínimo {{ brl(c.minimo) }}<br>{% endif %}
+                {{ '%d por cliente'|format(c.limite_cliente) if c.limite_cliente else 'sem limite por cliente' }}
+                {%- if c.limite_total %} · {{ c.limite_total }} no total{% endif %}
+                {% if c.acumula %}<br><span class="text-success">acumula com promoções</span>{% endif %}
+            </td>
+            <td class="small">{{ ['PDV' if c.no_pdv, 'Loja' if c.na_loja]|select|join(' + ') }}</td>
+            <td class="text-end" data-v="{{ st.usos }}">{{ st.usos }}{% if c.limite_total %}<span class="text-muted">/{{ c.limite_total }}</span>{% endif %}</td>
+            <td class="text-end text-nowrap" data-v="{{ st.desconto }}">{{ brl(st.desconto) }}</td>
+            <td class="small">
+                {% if not c.ativo %}<span class="badge bg-secondary">Desligado</span>
+                {% elif c.inicio and c.inicio > hoje %}<span class="badge bg-info text-dark">Começa {{ c.inicio.strftime('%d/%m') }}</span>
+                {% elif c.fim and c.fim < hoje %}<span class="badge bg-secondary">Venceu {{ c.fim.strftime('%d/%m') }}</span>
+                {% elif c.limite_total and st.usos >= c.limite_total %}<span class="badge bg-warning text-dark">Esgotado</span>
+                {% else %}<span class="badge bg-success">Valendo</span>{% if c.fim %} até {{ c.fim.strftime('%d/%m') }}{% endif %}{% endif %}
+            </td>
+            <td class="text-nowrap text-end">
+                <form method="POST" action="{{ url_for('cupons.alternar', id=c.id) }}" class="d-inline">
+                    <button class="btn btn-sm btn-outline-secondary">{{ 'Desligar' if c.ativo else 'Ligar' }}</button></form>
+            </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% endif %}
+{% endblock %}

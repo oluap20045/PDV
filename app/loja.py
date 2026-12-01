@@ -16,7 +16,7 @@ from urllib.parse import quote
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 
 from app import db
-from app.models import Cliente, Empresa, LojaEvento, Pedido, PedidoItem, Produto, ProdutoFoto, TIPOS_EVENTO
+from app.models import Cliente, Cupom, Empresa, LojaEvento, Pedido, PedidoItem, Produto, ProdutoFoto, TIPOS_EVENTO
 from app.pedidos import agora, alocar
 from app import pix
 from app.combos import agrupar, aplicar as aplicar_combos, combo_dict, combos_validos
@@ -286,21 +286,84 @@ def fazer_pedido():
                     # ("Kethleen" para "Kethleen Kristine Trapp" é a mesma pessoa: não anota)
                     observacao=None if (chave_nome(cliente.nome) + ' ').startswith(chave_nome(nome) + ' ')
                     else f'Nome no pedido: {nome}'[:255])
-    # combos ("4 por 12") entram sozinhos; cada unidade continua sendo do seu produto
-    # isca da Black (ex.: R$ 0,01) só vale com outro produto no carrinho; sozinha sai pelo preço normal
+    linhas = linhas_do_carrinho(pedidos_itens, produtos)
+    # cupom: conferido de novo aqui (limite por cliente só dá para ver agora que o cliente é conhecido)
+    cupom = None
+    if (dados.get('cupom') or '').strip():
+        from app import cupons as cp
+        cupom = cp.achar(dados.get('cupom'))
+        if cupom is not None:
+            cupom = Cupom.query.filter_by(id=cupom.id).with_for_update().first()   # 2 pedidos ao mesmo tempo
+        try:
+            cp.checar(cupom, 'loja', cliente)
+            desconto = cp.calcular(cupom, linhas)
+        except cp.CupomInvalido as e:
+            db.session.rollback()
+            return jsonify(erro=f'Cupom: {e} Tire o cupom ou ajuste o carrinho.', cupom_erro=str(e)), 409
+        linhas = cp.distribuir(cupom, linhas, desconto)
+        pedido.cupom_id, pedido.desconto_cupom = cupom.id, desconto
+    for l in linhas:
+        pedido.itens.append(PedidoItem(produto_id=l['produto'].id, quantidade=l['qtd'], preco_unitario=l['preco'],
+                                       combo_id=l['combo_id'], combo_grupo=l['grupo']))
+    db.session.add(pedido)
+    if cupom is not None:
+        db.session.flush()
+        cp.registrar_uso(cupom, desconto, cliente_id=cliente.id, pedido_id=pedido.id)
+    db.session.commit()
+    return jsonify(ok=True, url=url_for('loja.ver_pedido', codigo=pedido.codigo, novo=1))
+
+
+def linhas_do_carrinho(pedidos_itens, produtos):
+    """{produto_id: qtd} -> linhas com o preço que vale na loja (Black, isca e combos já aplicados).
+    Combos ("4 por 12") entram sozinhos; cada unidade continua sendo do seu produto.
+    Isca da Black (ex.: R$ 0,01) só vale com outro produto no carrinho; sozinha sai pelo preço normal."""
     tem_outro = any(not eh_isca(produtos[pid]) for pid in pedidos_itens)
     preco_de = {pid: preco_no_carrinho(produtos[pid], tem_outro) for pid in pedidos_itens}
     grupos, resto = aplicar_combos([(pid, q, preco_de[pid]) for pid, q in pedidos_itens.items()],
                                    [combo_dict(c) for c in combos_validos('loja')])
+    linhas = []
     for n, g in enumerate(grupos, 1):
         for pid, q, preco in g['linhas']:
-            pedido.itens.append(PedidoItem(produto_id=pid, quantidade=q, preco_unitario=preco,
-                                           combo_id=g['combo']['id'], combo_grupo=n))
+            linhas.append({'produto': produtos[pid], 'qtd': q, 'preco': preco, 'combo_id': g['combo']['id'], 'grupo': n})
     for pid, q in resto.items():
-        pedido.itens.append(PedidoItem(produto_id=pid, quantidade=q, preco_unitario=preco_de[pid]))
-    db.session.add(pedido)
-    db.session.commit()
-    return jsonify(ok=True, url=url_for('loja.ver_pedido', codigo=pedido.codigo, novo=1))
+        linhas.append({'produto': produtos[pid], 'qtd': q, 'preco': preco_de[pid], 'combo_id': None, 'grupo': None})
+    return linhas
+
+
+_cupom_ip = defaultdict(deque)
+LIMITE_CUPOM = 30                        # tentativas por IP a cada 10 min: sobra para quem digita errado, barra chute
+
+
+@bp.route('/cupom', methods=['POST'])
+def conferir_cupom():
+    """Carrinho da loja: confere o cupom e devolve o desconto (o mesmo cálculo do pedido)."""
+    from app import cupons as cp
+    agora_ts, fila = time.time(), _cupom_ip[_ip()]
+    while fila and fila[0] < agora_ts - 600:
+        fila.popleft()
+    if len(fila) >= LIMITE_CUPOM:
+        return jsonify(ok=False, erro='Muitas tentativas. Espere alguns minutos.'), 429
+    fila.append(agora_ts)
+    dados = request.get_json(silent=True) or {}
+    itens = {}
+    for it in (dados.get('itens') or [])[:MAX_ITENS]:
+        try:
+            pid, q = int(it.get('id')), int(it.get('qtd'))
+        except (TypeError, ValueError, AttributeError):
+            return jsonify(ok=False, erro='Carrinho inválido. Recarregue a página.'), 400
+        if q > 0:
+            itens[pid] = itens.get(pid, 0) + q
+    produtos = {p.id: p for p in Produto.query.filter(Produto.id.in_(itens)).all()} if itens else {}
+    itens = {pid: q for pid, q in itens.items() if pid in produtos and produtos[pid].na_loja}
+    cupom = cp.achar(dados.get('codigo'))
+    try:
+        cp.checar(cupom, 'loja')
+        if not itens:
+            raise cp.CupomInvalido('Coloque produtos no carrinho para usar o cupom.')
+        desconto = cp.calcular(cupom, linhas_do_carrinho(itens, produtos))
+    except cp.CupomInvalido as e:
+        return jsonify(ok=False, erro=str(e))
+    return jsonify(cp.resposta(cupom, desconto))
 
 
 # ---------------------------------------------------------------- analisador de tráfego (público, só grava)

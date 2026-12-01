@@ -445,3 +445,26 @@ body.black .chamada-sorteio { background: #1a1a1a; color: #eee; }
 body.black .chamada-sorteio small { color: #aaa; }
 body.black .chamada-sorteio em { color: var(--dourado); }
 body.black .vazio, body.black .secao-cabeca { color: #eee; }
+
+/* cupom de desconto no carrinho */
+.carrinho-cupom { padding: 0 16px; }
+.carrinho-cupom summary { cursor: pointer; margin-top: 12px; font-size: .9rem; font-weight: 600; color: var(--cacau-700); }
+.cupom-entrada { display: flex; gap: 8px; margin-top: 8px; }
+.cupom-entrada input {
+    flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #dcc8b4; border-radius: 10px; background: var(--branco);
+    font: 600 16px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; letter-spacing: .04em;
+}
+.cupom-entrada input:focus { outline: 3px solid rgba(200, 132, 63, .35); border-color: var(--caramelo); }
+.cupom-entrada button {
+    padding: 10px 16px; border: 0; border-radius: 10px; background: var(--cacau-800); color: var(--branco); font-weight: 700; cursor: pointer;
+}
+.cupom-entrada button:focus-visible, .cupom-tirar:focus-visible { outline: 3px solid rgba(200, 132, 63, .5); outline-offset: 2px; }
+.cupom-linha { align-items: center; }
+.cupom-tirar { border: 0; background: transparent; color: var(--texto-2); font-size: 1rem; padding: 4px 6px; cursor: pointer; }
+.cupom-status { margin: 6px 0 0; font-size: .85rem; min-height: 0; }
+.cupom-status:empty { display: none; }
+.cupom-status.erro { color: var(--vermelho); }
+.cupom-status.ok { color: var(--verde); }
+.lista-itens .cupom-item { color: var(--verde); }
+.lista-itens .cupom-item small { display: block; color: var(--texto-2); font-size: .8rem; }
+.lista-itens .cupom-item .economia { font-weight: 700; white-space: nowrap; }

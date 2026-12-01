@@ -120,6 +120,8 @@ def _desenhar(pdf, venda, empresa):
     separador()
 
     par('TOTAL', brl(venda.total), 11, 'B')
+    if venda.cupom_id and venda.desconto_cupom:
+        par(f'  Cupom {venda.cupom.codigo} (já nos preços)', f'-{brl(venda.desconto_cupom)}', 7)
     pdf.ln(1)
     pdf.set_font('Helvetica', 'B', 8)
     pdf.cell(UTIL, 4, _txt('Pagamento'), new_x='LMARGIN', new_y='NEXT')
@@ -164,6 +166,8 @@ def texto_whatsapp(venda, empresa):
         nome = item.produto.nome if item.produto else 'Produto'
         linhas.append(f'• {item.quantidade}x {nome} — {brl(item.quantidade * item.preco_unitario)}')
     linhas += ['', f'*Total: {brl(venda.total)}*']
+    if venda.cupom_id and venda.desconto_cupom:
+        linhas.append(f'🎟️ Cupom {venda.cupom.codigo}: você economizou {brl(venda.desconto_cupom)}')
     for rotulo, valor in _linhas_pagamento(venda):
         linhas.append(f'Pagamento: {rotulo} — {brl(valor)}' if len(venda.pagamentos) > 1 else f'Pagamento: {rotulo}')
     if empresa.mensagem:

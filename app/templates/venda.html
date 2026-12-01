@@ -95,6 +95,15 @@
                     <button type="button" class="btn btn-sm btn-link p-0" id="desconto-limpar">voltar ao preço de tabela</button>
                     <span class="text-success ms-auto" id="desconto-total"></span>
                 </div>
+                <div class="d-flex flex-wrap align-items-center gap-2 small mb-2" id="cupom-box" hidden>
+                    <label for="cupom-codigo" class="mb-0">🎟️ Cupom</label>
+                    <input type="text" id="cupom-codigo" class="form-control form-control-sm font-monospace text-uppercase"
+                           style="width: 9rem" autocomplete="off" maxlength="20" aria-describedby="cupom-status">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="cupom-aplicar">Aplicar</button>
+                    <button type="button" class="btn btn-sm btn-link p-0" id="cupom-tirar" hidden>tirar cupom</button>
+                    <span id="cupom-status" role="status"></span>
+                    <input type="hidden" name="cupom" id="cupom-campo">
+                </div>
                 <div class="small mb-2 text-success" id="combo-dica" hidden></div>
                 <div class="small text-muted mb-2" id="desconto-dica" hidden>Clique no preço de um item para mudar (promoção) ou digite <strong>10%</strong> para desconto. Item com preço mexido fica fora dos combos.</div>
                 <div id="carrinho-vazio" class="carrinho-vazio">
@@ -257,6 +266,62 @@ document.addEventListener('DOMContentLoaded', () => {
         return g.combo.preco;
     }
 
+    // ---------- cupom: o servidor calcula o desconto (mesma regra da loja) a cada mudança do carrinho
+    let subtotalAtual = 0;
+    const cupom = { codigo: '', desconto: 0, ok: false, pendente: false, doPedido: false, timer: null, seq: 0 };
+    const cupomStatus = document.getElementById('cupom-status');
+    const cupomCampo = document.getElementById('cupom-campo');
+    function mostrarTotal() {
+        const t = r2(Math.max(subtotalAtual - (cupom.ok && !cupom.doPedido ? cupom.desconto : 0), 0));
+        totalVendaSpan.innerText = brl(t);
+        atualizarPagamentos(t);
+    }
+    function statusCupom(texto, ok) {
+        cupomStatus.className = ok ? 'text-success fw-semibold' : 'text-danger';
+        cupomStatus.textContent = texto;
+    }
+    function conferirCupom(imediato = false) {
+        clearTimeout(cupom.timer);
+        cupom.pendente = true;
+        cupom.timer = setTimeout(async () => {
+            const minha = ++cupom.seq;
+            const linhas = [...document.querySelectorAll('input[name="carrinho[]"]')].map((i) => i.value);
+            let r;
+            try {
+                const resp = await fetch({{ url_for('cupons.conferir')|tojson }}, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ codigo: cupom.codigo, cliente_id: document.getElementById('cliente-select').value, carrinho: linhas }),
+                });
+                r = await resp.json();
+            } catch (e) { r = { ok: false, erro: 'Não consegui conferir o cupom (sem conexão?).' }; }
+            if (minha !== cupom.seq) return;          // chegou resposta velha: ignora
+            cupom.pendente = false;
+            cupom.ok = !!r.ok;
+            cupom.desconto = r.ok ? r.desconto : 0;
+            cupomCampo.value = r.ok ? r.codigo : '';
+            if (r.ok) statusCupom(`✓ ${r.codigo}: − ${brl(r.desconto)}`, true);
+            else statusCupom(r.erro || 'Cupom inválido.', false);
+            mostrarTotal();
+        }, imediato ? 0 : 250);
+    }
+    function aplicarCupom() {
+        const c = document.getElementById('cupom-codigo').value.replace(/\s+/g, '').toUpperCase();
+        document.getElementById('cupom-codigo').value = c;
+        cupom.codigo = c; cupom.ok = false; cupom.desconto = 0; cupomCampo.value = '';
+        document.getElementById('cupom-tirar').hidden = !c;
+        if (!c) { statusCupom('', true); mostrarTotal(); return; }
+        statusCupom('conferindo…', true);
+        conferirCupom(true);
+    }
+    document.getElementById('cupom-aplicar').addEventListener('click', aplicarCupom);
+    document.getElementById('cupom-codigo').addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); aplicarCupom(); }
+    });
+    document.getElementById('cupom-tirar').addEventListener('click', () => {
+        document.getElementById('cupom-codigo').value = ''; aplicarCupom();
+    });
+    document.getElementById('cliente-select').addEventListener('change', () => { if (cupom.codigo && !cupom.doPedido) conferirCupom(); });
+
     function render() {
         carrinhoBody.innerHTML = '';
         let total = 0, desconto = 0;
@@ -270,10 +335,11 @@ document.addEventListener('DOMContentLoaded', () => {
             total += linhaNormal(id, item, qtd);
             desconto += (produtos[id].preco - item.preco) * qtd;
         }
-        total = r2(total);
-        totalVendaSpan.innerText = brl(total);
-        atualizarPagamentos(total);
+        subtotalAtual = r2(total);
+        mostrarTotal();
+        if (cupom.codigo && !cupom.doPedido) conferirCupom();
         const tem = Object.keys(carrinho).length > 0;
+        document.getElementById('cupom-box').hidden = !tem;
         vazio.style.display = tem ? 'none' : '';
         document.getElementById('desconto-box').hidden = !tem;
         document.getElementById('desconto-dica').hidden = !tem;
@@ -436,6 +502,11 @@ document.addEventListener('DOMContentLoaded', () => {
         recalcular();
         const erro = (m) => { ev.preventDefault(); alert(m); };
         if (!Object.keys(carrinho).length) return erro('Carrinho vazio.');
+        if (cupom.pendente) return erro('Conferindo o cupom… tente de novo em um segundo.');
+        if (cupom.codigo && !cupom.ok && !cupom.doPedido
+            && !confirm(`O cupom ${cupom.codigo} não está valendo (${cupomStatus.textContent}). Finalizar sem cupom?`)) {
+            ev.preventDefault(); return;
+        }
         const linhas = [...pagLinhas.children];
         if (linhas.some((l) => FORMAS_CARTAO.includes(l.querySelector('.pag-forma').value) && !l.querySelector('.pag-bandeira').value))
             return erro('Escolha a bandeira do cartão.');
@@ -471,6 +542,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!msg.startsWith('+')) problemas.push(msg);
         }
         if (problemas.length) alert('Atenção, o pedido não coube inteiro no estoque:\n' + problemas.join('\n'));
+        if (PEDIDO.cupom) {            // o desconto já está nos preços do pedido
+            cupom.doPedido = true; cupom.codigo = PEDIDO.cupom.codigo;
+            document.getElementById('cupom-codigo').value = PEDIDO.cupom.codigo;
+            document.getElementById('cupom-codigo').disabled = true;
+            document.getElementById('cupom-aplicar').hidden = true;
+            statusCupom(`✓ ${PEDIDO.cupom.codigo} do pedido: − ${brl(PEDIDO.cupom.desconto || 0)} (já nos preços)`, true);
+        }
     }
 });
 </script>
