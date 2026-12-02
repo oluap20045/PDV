@@ -68,11 +68,13 @@ def checar(cupom, onde, cliente=None, hoje=None):
             raise CupomInvalido('Você já usou este cupom.' if onde == 'loja' else 'Este cliente já usou este cupom.')
 
 
-def elegivel(cupom, produto, preco, combo_id):
+def elegivel(cupom, produto, preco, combo_id, preco_ref=None):
+    """preco_ref: preço antes do desconto por quantidade (ele não conta como "promoção" para o cupom)."""
     if cupom.acumula:
         return preco > 0
+    ref = preco if preco_ref is None else preco_ref
     em_promocao = (combo_id is not None or produto.preco_normal is not None or produto.black_isca
-                   or abs(preco - produto.preco) > 0.004)
+                   or abs(ref - produto.preco) > 0.004)
     return preco > 0 and not em_promocao
 
 
@@ -82,7 +84,7 @@ def calcular(cupom, linhas):
     if cupom.minimo and subtotal + 0.004 < cupom.minimo:
         rs = lambda v: f'R$ {v:.2f}'.replace('.', ',')
         raise CupomInvalido(f'Compra mínima de {rs(cupom.minimo)} para este cupom (faltam {rs(cupom.minimo - subtotal)}).')
-    base = round(sum(l['qtd'] * l['preco'] for l in linhas if elegivel(cupom, l['produto'], l['preco'], l.get('combo_id'))), 2)
+    base = round(sum(l['qtd'] * l['preco'] for l in linhas if elegivel(cupom, l['produto'], l['preco'], l.get('combo_id'), l.get('preco_ref'))), 2)
     if base <= 0:
         raise CupomInvalido('Os itens do carrinho já estão em promoção/combo: este cupom não acumula.')
     if cupom.tipo == 'valor':
@@ -92,12 +94,15 @@ def calcular(cupom, linhas):
     return round(desconto, 2)
 
 
-def distribuir(cupom, linhas, desconto):
+def distribuir(cupom, linhas, desconto, pode=None):
     """Reparte o desconto nas unidades que entram no cupom (proporcional ao preço, centavos exatos).
+    pode(linha): quem entra (padrão: as linhas elegíveis ao cupom; o desconto por quantidade usa o dele).
     Devolve novas linhas (mesmas chaves); uma linha pode virar duas quando os centavos não dividem igual."""
     unidades = []          # (índice da linha, preço em centavos)
+    if pode is None:
+        pode = lambda l: elegivel(cupom, l['produto'], l['preco'], l.get('combo_id'), l.get('preco_ref'))
     for i, l in enumerate(linhas):
-        if elegivel(cupom, l['produto'], l['preco'], l.get('combo_id')):
+        if pode(l):
             unidades += [(i, round(l['preco'] * 100))] * l['qtd']
     alvo = round(desconto * 100)
     base = sum(c for _, c in unidades)
@@ -171,6 +176,8 @@ def conferir():
         linhas = linhas_do_pdv(dados.get('carrinho') or [])
         if not linhas:
             raise CupomInvalido('Carrinho vazio.')
+        from app import desconto_qtd
+        linhas, _, _ = desconto_qtd.aplicar(linhas, 'pdv', tem_cupom=True)   # o cupom vem depois do "leve N"
         return jsonify(resposta(cupom, calcular(cupom, linhas)))
     except CupomInvalido as e:
         return jsonify(ok=False, erro=str(e)), 200

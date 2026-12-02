@@ -33,6 +33,7 @@
                 {{ tabela_horarios(empresa, 'Horários da semana') }}
             </details>
             <span class="pilula"><span aria-hidden="true">💵</span> Pague na entrega</span>
+            {% for r in regras_qtd|sort(attribute='minimo') %}<span class="pilula pilula-qtd"><span aria-hidden="true">🛍️</span> Leve <strong>{{ r.minimo }}+ itens</strong> e ganhe <strong>{{ ('%g'|format(r.percentual)).replace('.', ',') }}%</strong></span>{% endfor %}
             {% if combos %}<span class="pilula"><span aria-hidden="true">🏷️</span> Desconto automático</span>{% endif %}
         </div>
     </section>
@@ -192,8 +193,10 @@
 
     <script type="application/json" id="dados-produtos">{{ itens|tojson }}</script>
     <script type="application/json" id="dados-combos">{{ combos|tojson }}</script>
+    <script type="application/json" id="dados-regras-qtd">{{ regras_qtd|tojson }}</script>
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/combos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/desconto_qtd.js') }}"></script>
 <script src="{{ url_for('static', filename='js/loja.js') }}"></script>
 {% endblock %}

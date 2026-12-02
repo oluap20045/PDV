@@ -105,6 +105,7 @@
                     <input type="hidden" name="cupom" id="cupom-campo">
                 </div>
                 <div class="small mb-2 text-success" id="combo-dica" hidden></div>
+                <div class="small mb-2 text-success fw-semibold" id="qtd-info" hidden></div>
                 <div class="small text-muted mb-2" id="desconto-dica" hidden>Clique no preço de um item para mudar (promoção) ou digite <strong>10%</strong> para desconto. Item com preço mexido fica fora dos combos.</div>
                 <div id="carrinho-vazio" class="carrinho-vazio">
                     <span class="folha" aria-hidden="true">🍃</span>
@@ -169,6 +170,7 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/combos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/desconto_qtd.js') }}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     const produtoSelect = document.getElementById('produto-select');
@@ -207,10 +209,18 @@ document.addEventListener('DOMContentLoaded', () => {
     // combos "leve N por R$ X": montados sozinhos com as unidades a preço de tabela (ver static/js/combos.js)
     const COMBOS = {{ combos|tojson }};
     const tabela = (id) => Math.abs(carrinho[id].preco - produtos[id].preco) < 0.005;
+    // "leve N itens, ganhe X%" (static/js/desconto_qtd.js, mesma regra do servidor)
+    const REGRAS_QTD = {{ regras_qtd|tojson }};
+    const BLACK = new Set({{ produtos|selectattr('preco_normal')|map(attribute='id')|list|tojson }});
+    let pedidoAtivo = false;           // entrega de pedido da loja: os descontos já vêm nos preços
+    let linhasQtd = [];
+    let PEDIDO_QTD = null;
 
     function linhaNormal(id, item, qtd) {
         const p = produtos[id];
-        const subtotal = item.preco * qtd;
+        // pedido da loja pode trazer o mesmo produto com preços diferentes (centavos do desconto repartido)
+        const partes = item.partes && item.partes.reduce((s, x) => s + x.qtd, 0) === qtd ? item.partes : [{ qtd, preco: item.preco }];
+        const subtotal = r2(partes.reduce((s, x) => s + x.qtd * x.preco, 0));
         const promo = Math.abs(item.preco - p.preco) > 0.004;
         const tr = document.createElement('tr');
         tr.innerHTML = `
@@ -225,17 +235,17 @@ document.addEventListener('DOMContentLoaded', () => {
             <td class="text-nowrap">
                 <button type="button" class="btn btn-outline-secondary btn-sm" data-acao="menos">−</button>
                 <button type="button" class="btn btn-danger btn-sm" data-acao="remover">✕</button>
-                <input type="hidden" name="carrinho[]" value="${id}|${qtd}|${item.preco.toFixed(2)}">
+                ${partes.map(x => `<input type="hidden" name="carrinho[]" value="${id}|${x.qtd}|${x.preco.toFixed(2)}">`).join('')}
             </td>`;
         tr.cells[0].textContent = p.nome;   // textContent: nome nunca vira HTML
-        tr.querySelector('[data-acao=menos]').onclick = () => { item.qtd--; if (item.qtd <= 0) delete carrinho[id]; render(); };
+        tr.querySelector('[data-acao=menos]').onclick = () => { delete item.partes; item.qtd--; if (item.qtd <= 0) delete carrinho[id]; render(); };
         // ✕ tira só as unidades desta linha (as que estão em combo ficam)
-        tr.querySelector('[data-acao=remover]').onclick = () => { item.qtd -= qtd; if (item.qtd <= 0) delete carrinho[id]; render(); };
+        tr.querySelector('[data-acao=remover]').onclick = () => { delete item.partes; item.qtd -= qtd; if (item.qtd <= 0) delete carrinho[id]; render(); };
         const campo = tr.querySelector('.preco-item');
         const aplicar = () => {
             const v = lerPreco(campo.value, p.preco);
             if (v === null) { campo.classList.add('is-invalid'); return; }
-            item.preco = v; render();
+            delete item.partes; item.preco = v; render();
         };
         campo.addEventListener('change', aplicar);
         campo.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); aplicar(); } });
@@ -271,8 +281,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const cupom = { codigo: '', desconto: 0, ok: false, pendente: false, doPedido: false, timer: null, seq: 0 };
     const cupomStatus = document.getElementById('cupom-status');
     const cupomCampo = document.getElementById('cupom-campo');
+    function mostrarQtd(q) {
+        const el = document.getElementById('qtd-info');
+        let txt = '';
+        if (pedidoAtivo && PEDIDO_QTD) txt = `🛍️ ${PEDIDO_QTD.titulo} (do pedido): − ${brl(PEDIDO_QTD.desconto || 0)} (já nos preços)`;
+        else if (q.regra) txt = `🛍️ ${q.regra.titulo}: − ${brl(q.desconto)}`;
+        if (q.proxima) txt += `${txt ? ' · ' : ''}🛍️ Falta${q.proxima.falta > 1 ? 'm' : ''} ${q.proxima.falta} ${q.proxima.falta > 1 ? 'itens' : 'item'} para ${q.proxima.regra.percentual.toLocaleString('pt-BR')}% de desconto`;
+        el.textContent = txt;
+        el.hidden = !txt;
+    }
     function mostrarTotal() {
-        const t = r2(Math.max(subtotalAtual - (cupom.ok && !cupom.doPedido ? cupom.desconto : 0), 0));
+        const vazioQ = { regra: null, desconto: 0, proxima: null };
+        const q = pedidoAtivo || !window.DescontoQtd ? vazioQ : DescontoQtd.melhor(linhasQtd, REGRAS_QTD, cupom.ok && !cupom.doPedido);
+        mostrarQtd(q);
+        const t = r2(Math.max(subtotalAtual - q.desconto - (cupom.ok && !cupom.doPedido ? cupom.desconto : 0), 0));
         totalVendaSpan.innerText = brl(t);
         atualizarPagamentos(t);
     }
@@ -332,10 +354,15 @@ document.addEventListener('DOMContentLoaded', () => {
         for (const [id, item] of Object.entries(carrinho)) {
             const qtd = tabela(id) ? (resto[+id] || 0) : item.qtd;
             if (!qtd) continue;
-            total += linhaNormal(id, item, qtd);
-            desconto += (produtos[id].preco - item.preco) * qtd;
+            const sub = linhaNormal(id, item, qtd);
+            total += sub;
+            desconto += produtos[id].preco * qtd - sub;
         }
         subtotalAtual = r2(total);
+        linhasQtd = [...carrinhoBody.querySelectorAll('input[name="carrinho[]"]')].map((i) => {
+            const [id, q, pr, ci] = i.value.split('|');
+            return { qtd: +q, preco: +pr, tabela: !ci && Math.abs(+pr - produtos[id].preco) < 0.005 && !BLACK.has(+id) };
+        });
         mostrarTotal();
         if (cupom.codigo && !cupom.doPedido) conferirCupom();
         const tem = Object.keys(carrinho).length > 0;
@@ -356,7 +383,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (atual + qtd > p.estoque) {
             return `Estoque insuficiente: ${p.nome} tem só ${p.estoque}.`;
         }
-        if (carrinho[p.id]) carrinho[p.id].qtd += qtd;
+        const it = carrinho[p.id];
+        if (it && preco != null && (it.partes || Math.abs(preco - it.preco) > 0.004)) {
+            it.partes = it.partes || [{ qtd: it.qtd, preco: it.preco }];      // mesmo produto, outro preço (pedido)
+            const igual = it.partes.find(x => Math.abs(x.preco - preco) < 0.005);
+            if (igual) igual.qtd += qtd; else it.partes.push({ qtd, preco });
+            it.qtd += qtd;
+        } else if (it) { delete it.partes; it.qtd += qtd; }
         else carrinho[p.id] = { qtd, preco: preco ?? p.preco };
         render();
         return `+${qtd} ${p.nome} (no carrinho: ${carrinho[p.id].qtd})`;
@@ -368,14 +401,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const pct = lerPreco(campo.value || '0', 100);   // desconto em tudo tira os itens dos combos
         if (pct === null || pct > 100) { campo.classList.add('is-invalid'); return; }
         campo.classList.remove('is-invalid');
-        for (const [id, item] of Object.entries(carrinho)) item.preco = r2(produtos[id].preco * (1 - pct / 100));
+        for (const [id, item] of Object.entries(carrinho)) { delete item.partes; item.preco = r2(produtos[id].preco * (1 - pct / 100)); }
         render();
     });
     document.getElementById('desconto-geral').addEventListener('keydown', (ev) => {
         if (ev.key === 'Enter') { ev.preventDefault(); document.getElementById('desconto-aplicar').click(); }
     });
     document.getElementById('desconto-limpar').addEventListener('click', () => {
-        for (const [id, item] of Object.entries(carrinho)) item.preco = produtos[id].preco;
+        for (const [id, item] of Object.entries(carrinho)) { delete item.partes; item.preco = produtos[id].preco; }
         document.getElementById('desconto-geral').value = '';
         render();
     });
@@ -534,6 +567,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // entrega de pedido: carrinho já vem com os itens e preços combinados
     const PEDIDO = {{ pedido_js|tojson }};
     if (PEDIDO) {
+        pedidoAtivo = true;
+        PEDIDO_QTD = PEDIDO.qtd || null;
         const problemas = [];
         for (const it of PEDIDO.itens) {
             const p = produtos[it.id];

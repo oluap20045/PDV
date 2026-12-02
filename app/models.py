@@ -68,6 +68,9 @@ class Venda(db.Model):
     cupom_id = db.Column(db.Integer, db.ForeignKey('cupom.id'), nullable=True, index=True)
     desconto_cupom = db.Column(db.Float, nullable=True)    # já está dentro dos preços dos itens (só para mostrar)
     cupom = db.relationship('Cupom')
+    desconto_qtd_id = db.Column(db.Integer, db.ForeignKey('desconto_quantidade.id'), nullable=True, index=True)
+    desconto_qtd = db.Column(db.Float, nullable=True)      # "leve 5, ganhe 5%": também já está nos preços dos itens
+    regra_qtd = db.relationship('DescontoQuantidade')
 
 class ItemVenda(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -448,6 +451,9 @@ class Pedido(db.Model):
     cupom_id = db.Column(db.Integer, db.ForeignKey('cupom.id'), nullable=True, index=True)
     desconto_cupom = db.Column(db.Float, nullable=True)    # já está dentro dos preços dos itens
     cupom = db.relationship('Cupom')
+    desconto_qtd_id = db.Column(db.Integer, db.ForeignKey('desconto_quantidade.id'), nullable=True, index=True)
+    desconto_qtd = db.Column(db.Float, nullable=True)      # já está dentro dos preços dos itens
+    regra_qtd = db.relationship('DescontoQuantidade')
     cliente = db.relationship('Cliente')
     venda = db.relationship('Venda')
     usuario = db.relationship('Usuario')
@@ -685,6 +691,31 @@ class Cupom(db.Model):
         if self.tipo == 'valor':
             return f'R$ {self.valor:.2f} de desconto'.replace('.', ',')
         return f'{self.valor:g}% de desconto'.replace('.', ',')
+
+
+class DescontoQuantidade(db.Model):
+    """Desconto progressivo: levando N itens ou mais, ganha X% no carrinho (entra sozinho, sem código).
+    Com várias faixas (5 itens = 5%, 10 itens = 10%) vale a maior que o carrinho alcançar."""
+    __tablename__ = 'desconto_quantidade'
+    id = db.Column(db.Integer, primary_key=True)
+    nome = db.Column(db.String(80), nullable=False)
+    minimo_itens = db.Column(db.Integer, nullable=False)            # leve N itens ou mais...
+    percentual = db.Column(db.Float, nullable=False)                # ...ganhe X% de desconto
+    acumula = db.Column(db.Boolean, nullable=False, default=True)   # itens em combo/promoção também contam e ganham
+    com_cupom = db.Column(db.Boolean, nullable=False, default=True) # vale junto com cupom
+    ativo = db.Column(db.Boolean, nullable=False, default=True)
+    no_pdv = db.Column(db.Boolean, nullable=False, default=True)
+    na_loja = db.Column(db.Boolean, nullable=False, default=True)
+    inicio = db.Column(db.Date, nullable=True)
+    fim = db.Column(db.Date, nullable=True)
+    criado_em = db.Column(db.DateTime, nullable=False, default=datetime.now)
+
+    def valido(self, hoje):
+        return bool(self.ativo and (self.inicio is None or self.inicio <= hoje) and (self.fim is None or self.fim >= hoje))
+
+    @property
+    def titulo(self):
+        return f'Leve {self.minimo_itens}+ itens e ganhe {self.percentual:g}%'.replace('.', ',')
 
 
 class CupomUso(db.Model):

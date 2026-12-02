@@ -5,6 +5,8 @@
     JSON.parse(document.getElementById('dados-produtos').textContent).forEach(p => { produtos[p.id] = p; });
     const elCombos = document.getElementById('dados-combos');
     const COMBOS = elCombos ? JSON.parse(elCombos.textContent) : [];
+    const elQtd = document.getElementById('dados-regras-qtd');
+    const REGRAS_QTD = elQtd ? JSON.parse(elQtd.textContent) : [];
 
     const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* aba anônima */ } };
     const ler = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) || padrao; } catch (e) { return padrao; } };
@@ -52,6 +54,38 @@
         const outro = temOutro();
         const itens = Object.keys(carrinho).map(id => ({id: +id, qtd: carrinho[id], preco: precoDe(id, outro)}));
         return window.Combos ? Combos.aplicar(itens, COMBOS) : {grupos: [], resto: {}};
+    }
+
+    // "leve 5 itens, ganhe 5%": depois dos combos, antes do cupom (mesma regra do servidor: static/js/desconto_qtd.js)
+    function descontoQtd(r) {
+        if (!window.DescontoQtd || !REGRAS_QTD.length) return {regra: null, desconto: 0, proxima: null};
+        const outro = temOutro();
+        const linhas = [];
+        r.grupos.forEach(g => g.linhas.forEach(l => linhas.push({qtd: l.qtd, preco: l.preco, tabela: false})));
+        Object.entries(r.resto).forEach(([id, q]) => {
+            if (q > 0) linhas.push({qtd: q, preco: precoDe(id, outro), tabela: !produtos[id].de && !produtos[id].isca});
+        });
+        return DescontoQtd.melhor(linhas, REGRAS_QTD, cupom.ok);
+    }
+
+    function desenharQtd(q) {
+        const box = $('#carrinho-combos');
+        if (q.regra) {
+            const d = document.createElement('div');
+            d.className = 'combo-linha qtd-linha';
+            d.innerHTML = '<div><strong></strong><small></small></div><span class="economia"></span>';
+            d.querySelector('strong').textContent = `🛍️ ${q.regra.percentual.toLocaleString('pt-BR')}% off por levar ${q.regra.minimo}+ itens`;
+            d.querySelector('small').textContent = q.regra.nome;
+            d.querySelector('.economia').textContent = `− R$ ${reais(q.desconto)}`;
+            box.appendChild(d);
+        }
+        if (q.proxima) {
+            const d = document.createElement('p');
+            d.className = 'combo-falta qtd-falta';
+            const f = q.proxima.falta;
+            d.textContent = `🛍️ Falta${f > 1 ? 'm' : ''} ${f} ${f > 1 ? 'itens' : 'item'} para ganhar ${q.proxima.regra.percentual.toLocaleString('pt-BR')}% de desconto no carrinho`;
+            box.appendChild(d);
+        }
     }
 
     function desenharCombos(r) {
@@ -130,9 +164,11 @@
         const qtd = ids.reduce((s, id) => s + carrinho[id], 0);
         const r = combos();
         desenharCombos(r);
+        const q = descontoQtd(r);
+        desenharQtd(q);
         const outro = temOutro();
         const total = Math.max(ids.reduce((s, id) => s + carrinho[id] * precoDe(id, outro), 0)
-            - r.grupos.reduce((s, g) => s + g.economia, 0) - (cupom.ok ? cupom.desconto : 0), 0);
+            - r.grupos.reduce((s, g) => s + g.economia, 0) - q.desconto - (cupom.ok ? cupom.desconto : 0), 0);
         mostrarCupom();
         if (!semCupom && cupom.codigo) conferirCupom();
         $('#barra').hidden = !qtd;
@@ -261,8 +297,9 @@
             });
             const resp = await r.json().catch(() => ({}));
             if (r.ok && resp.url) {
+                const rc = combos();
                 const total = Object.entries(carrinho).reduce((s, [id, q]) => s + q * produtos[id].preco, 0)
-                    - combos().grupos.reduce((s, g) => s + g.economia, 0) - (cupom.ok ? cupom.desconto : 0);
+                    - rc.grupos.reduce((s, g) => s + g.economia, 0) - descontoQtd(rc).desconto - (cupom.ok ? cupom.desconto : 0);
                 rastro('pedido', 'R$ ' + reais(total));
                 guardar('loja-carrinho', {});
                 guardar('loja-cupom', '');

@@ -1,0 +1,84 @@
+{% extends 'base.html' %}
+{% macro campo(nome, padrao) -%}{{ form.get(nome, '') if form else (padrao if padrao is not none else '') }}{%- endmacro %}
+{% macro marcado(nome, padrao) -%}{{ 'checked' if (form.get(nome) == '1' if form else padrao) }}{%- endmacro %}
+{% block content %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h2 class="mb-0">{{ 'Editar' if regra.id else 'Novo' }} desconto por quantidade</h2>
+        <a href="{{ url_for('combos.lista') }}" class="btn btn-outline-secondary btn-sm">Voltar</a>
+    </div>
+    <p class="text-muted small">🛍️ Levando a quantidade mínima de itens (somando todos os produtos do carrinho), o cliente ganha
+        o percentual de desconto no carrinho. Entra <strong>sozinho</strong> no PDV e na loja, sem código. Se houver mais de uma
+        faixa (ex.: 5 itens = 5%, 10 itens = 10%), vale a maior que o carrinho alcançar, e a loja avisa quanto falta para a próxima.</p>
+
+    <form method="POST">
+        <div class="row g-3 mb-3">
+            <div class="col-12 col-md-5">
+                <label class="form-label" for="nome">Nome</label>
+                <input name="nome" id="nome" class="form-control" maxlength="80" required
+                       value="{{ campo('nome', regra.nome) }}" placeholder="Leve 5, ganhe 5%">
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label" for="minimo_itens">Levando</label>
+                <div class="input-group">
+                    <input name="minimo_itens" id="minimo_itens" type="number" min="2" max="100" class="form-control" required
+                           value="{{ campo('minimo_itens', regra.minimo_itens or 5) }}">
+                    <span class="input-group-text">itens+</span>
+                </div>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label" for="percentual">Ganha</label>
+                <div class="input-group">
+                    <input name="percentual" id="percentual" class="form-control" inputmode="decimal" required
+                           value="{{ campo('percentual', ('%g'|format(regra.percentual)).replace('.', ',') if regra.percentual else '5') }}">
+                    <span class="input-group-text">%</span>
+                </div>
+            </div>
+            <div class="col-12 col-md-3 d-flex align-items-end">
+                <div class="form-check form-switch mb-2">
+                    <input class="form-check-input" type="checkbox" role="switch" name="ativo" value="1" id="ativo" {{ marcado('ativo', regra.ativo) }}>
+                    <label class="form-check-label" for="ativo">Ativo</label>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-3">
+            <div class="col-12 col-md-6">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="acumula" value="1" id="acumula" {{ marcado('acumula', regra.acumula) }}>
+                    <label class="form-check-label" for="acumula">Vale também para itens em combo/promoção</label>
+                    <div class="form-text">Marcado: todos os itens contam e ganham o desconto (“X% sobre o carrinho”).
+                        Desmarcado: só contam e ganham os itens a preço cheio.</div>
+                </div>
+                <div class="form-check mt-2">
+                    <input class="form-check-input" type="checkbox" name="com_cupom" value="1" id="com_cupom" {{ marcado('com_cupom', regra.com_cupom) }}>
+                    <label class="form-check-label" for="com_cupom">Vale junto com cupom</label>
+                    <div class="form-text">Desmarcado: se o cliente usar cupom, fica só o cupom.</div>
+                </div>
+            </div>
+            <div class="col-12 col-md-6">
+                <div class="mb-1">Vale em</div>
+                <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="checkbox" name="no_pdv" value="1" id="no_pdv" {{ marcado('no_pdv', regra.no_pdv) }}>
+                    <label class="form-check-label" for="no_pdv">PDV (balcão)</label>
+                </div>
+                <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="checkbox" name="na_loja" value="1" id="na_loja" {{ marcado('na_loja', regra.na_loja) }}>
+                    <label class="form-check-label" for="na_loja">Loja online</label>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-3">
+            <div class="col-6 col-md-3">
+                <label class="form-label" for="inicio">Começa em <small class="text-muted">(opcional)</small></label>
+                <input type="date" name="inicio" id="inicio" class="form-control" value="{{ campo('inicio', regra.inicio.isoformat() if regra.inicio else '') }}">
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label" for="fim">Termina em <small class="text-muted">(opcional)</small></label>
+                <input type="date" name="fim" id="fim" class="form-control" value="{{ campo('fim', regra.fim.isoformat() if regra.fim else '') }}">
+            </div>
+        </div>
+
+        <button type="submit" class="btn btn-success">Salvar desconto</button>
+    </form>
+{% endblock %}

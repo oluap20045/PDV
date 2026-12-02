@@ -15,6 +15,7 @@ from app.models import (NOME_CONTA_TAXAS, FORMAS_CARTAO, FORMA_CREDITO, BANDEIRA
                         TaxaPagamento, VendaPagamento, Empresa)
 from urllib.parse import quote
 from app.precificacao import registrar_entrada, parametros as parametros_preco
+from app.desconto_qtd import regra_dict as desconto_qtd_dict, validas as desconto_qtd_validas
 from app.combos import combo_dict, combos_validos, conferir_grupos, tem_estoque
 import re
 # Crie um Blueprint chamado 'main'
@@ -315,16 +316,26 @@ def venda_pdv():
             conferir_grupos(linhas, 'pdv', {it.combo_id for it in pedido.itens if it.combo_id} if pedido else ())
             # cupom: o pedido da loja já veio com ele nos preços; no balcão, aplica agora e reparte nos itens
             from app import cupons as cp
+            from app import desconto_qtd as dq
             cupom, desconto_cupom = None, 0.0
-            if pedido is not None and pedido.cupom_id:
-                cupom, desconto_cupom = pedido.cupom, pedido.desconto_cupom or 0.0
-            elif (request.form.get('cupom') or '').strip():
-                cupom = cp.achar(request.form.get('cupom'))
-                cp.checar(cupom, 'pdv', cliente)
+            regra_qtd, desconto_qtd_v = None, 0.0
+            if pedido is not None:
+                # pedido da loja: "leve N" e cupom já vieram nos preços dos itens
+                if pedido.desconto_qtd_id:
+                    regra_qtd, desconto_qtd_v = pedido.regra_qtd, pedido.desconto_qtd or 0.0
+                if pedido.cupom_id:
+                    cupom, desconto_cupom = pedido.cupom, pedido.desconto_cupom or 0.0
+            else:
+                tem_cupom = bool((request.form.get('cupom') or '').strip())
                 ld = [{'produto': pr, 'qtd': q, 'preco': pc, 'combo_id': ci, 'grupo': g} for pr, q, pc, ci, g in linhas]
-                desconto_cupom = cp.calcular(cupom, ld)
-                linhas = [(l['produto'], l['qtd'], l['preco'], l['combo_id'], l['grupo'])
-                          for l in cp.distribuir(cupom, ld, desconto_cupom)]
+                # "leve N itens, ganhe X%" primeiro, depois o cupom
+                ld, regra_qtd, desconto_qtd_v = dq.aplicar(ld, 'pdv', tem_cupom=tem_cupom)
+                if tem_cupom:
+                    cupom = cp.achar(request.form.get('cupom'))
+                    cp.checar(cupom, 'pdv', cliente)
+                    desconto_cupom = cp.calcular(cupom, ld)
+                    ld = cp.distribuir(cupom, ld, desconto_cupom)
+                linhas = [(l['produto'], l['qtd'], l['preco'], l['combo_id'], l['grupo']) for l in ld]
             precisa = {}
             for produto, q, _, _, _ in linhas:
                 precisa[produto] = precisa.get(produto, 0) + q
@@ -350,6 +361,8 @@ def venda_pdv():
             taxa_total, fiado_total = _lancar_pagamentos(nova_venda, cliente, pagamentos, data_da_venda, vencimento_fiado)
             if pedido is not None:
                 pedido.status, pedido.venda_id = 'entregue', nova_venda.id
+            if regra_qtd is not None:
+                nova_venda.desconto_qtd_id, nova_venda.desconto_qtd = regra_qtd.id, desconto_qtd_v
             if cupom is not None:
                 nova_venda.cupom_id, nova_venda.desconto_cupom = cupom.id, desconto_cupom
                 usos_pedido = CupomUso.query.filter_by(pedido_id=pedido.id).all() if pedido is not None else []
@@ -367,6 +380,8 @@ def venda_pdv():
                 msg += f' — R$ {fiado_total:.2f} no fiado, a receber em {vencimento_fiado.strftime("%d/%m/%Y")}'
             if pedido is not None:
                 msg += f' — pedido #{pedido.id} entregue'
+            if regra_qtd is not None:
+                msg += f' — leve {regra_qtd.minimo_itens}+ ({regra_qtd.percentual:g}%): R$ {desconto_qtd_v:.2f}'
             if cupom is not None:
                 msg += f' — cupom {cupom.codigo}: R$ {desconto_cupom:.2f}'
             desconto = round(sum((i.preco_tabela - i.preco_unitario) * i.quantidade for i in nova_venda.itens
@@ -403,12 +418,16 @@ def venda_pdv():
         selecionado = pedido.cliente_id
         # item que veio em combo entra a preço de tabela: o PDV monta o combo de novo sozinho
         # cupom que acumula com combo: o desconto está dentro do preço do combo, então vai o preço do pedido
-        manter = bool(pedido.cupom_id and pedido.cupom and pedido.cupom.acumula)
+        # (o mesmo vale para o "leve N itens, ganhe X%" que acumula com combo)
+        manter = bool((pedido.cupom_id and pedido.cupom and pedido.cupom.acumula)
+                      or (pedido.desconto_qtd_id and pedido.regra_qtd and pedido.regra_qtd.acumula))
         pedido_js = {'id': pedido.id, 'itens': [{'id': str(it.produto_id), 'qtd': it.quantidade,
                                                  'preco': None if it.combo_id and not manter else it.preco_unitario}
                                                 for it in pedido.itens],
                      'cupom': ({'codigo': pedido.cupom.codigo, 'desconto': pedido.desconto_cupom}
-                               if pedido.cupom_id and pedido.cupom else None)}
+                               if pedido.cupom_id and pedido.cupom else None),
+                     'qtd': ({'titulo': pedido.regra_qtd.titulo, 'desconto': pedido.desconto_qtd}
+                             if pedido.desconto_qtd_id and pedido.regra_qtd else None)}
     combos_pdv = [c for c in combos_validos('pdv') if tem_estoque(c, lambda p: p.quantidade)]
     if pedido is not None:
         # combo só da loja (ex.: "Trufa Artesanal 3 por 14") também entra, senão o pedido chega sem o desconto
@@ -418,6 +437,7 @@ def venda_pdv():
     return render_template('venda.html', produtos=produtos_disponiveis, ultima=ultima, pedido=pedido, pedido_js=pedido_js,
                            # combo sem estoque para fechar nem aparece (volta sozinho quando o estoque chega)
                            combos=combos_pdv,
+                           regras_qtd=[desconto_qtd_dict(r) for r in desconto_qtd_validas('pdv')],
                            clientes=clientes, cliente_selecionado=selecionado,
                            formas_pagamento=FORMAS_PAGAMENTO, forma_a_prazo=FORMA_A_PRAZO,
                            formas_cartao=FORMAS_CARTAO, forma_credito=FORMA_CREDITO,

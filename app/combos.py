@@ -14,7 +14,7 @@ from datetime import datetime
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
 from app import db
-from app.models import Combo, ItemVenda, PedidoItem, Produto
+from app.models import Combo, DescontoQuantidade, ItemVenda, PedidoItem, Produto
 from app.pedidos import agora
 
 bp = Blueprint('combos', __name__, url_prefix='/combos')
@@ -196,7 +196,9 @@ def lista():
     usos = dict(db.session.query(ItemVenda.combo_id, db.func.count(db.distinct(ItemVenda.venda_id)))
                 .filter(ItemVenda.combo_id.isnot(None)).group_by(ItemVenda.combo_id).all())
     from app.models import Empresa
-    return render_template('combos.html', combos=combos, hoje=hoje, usos=usos, estoque=estoque, empresa=Empresa.atual())
+    regras_qtd = DescontoQuantidade.query.order_by(DescontoQuantidade.ativo.desc(), DescontoQuantidade.minimo_itens).all()
+    return render_template('combos.html', combos=combos, hoje=hoje, usos=usos, estoque=estoque, empresa=Empresa.atual(),
+                           regras_qtd=regras_qtd)
 
 
 @bp.route('/black')
@@ -284,6 +286,78 @@ def editar(id=None):
 
 def _produtos():
     return Produto.query.order_by(Produto.categoria, Produto.nome).all()
+
+
+# ---------------------------------------------------------------- desconto por quantidade ("leve 5, ganhe 5%")
+
+def _regra_do_form(regra):
+    f = request.form
+    nome = ' '.join((f.get('nome') or '').split())[:80]
+    try:
+        n = int(f.get('minimo_itens') or 0)
+        pct = float((f.get('percentual') or '').replace('%', '').replace(',', '.').strip() or 0)
+        inicio, fim = [datetime.strptime(f.get(c), '%Y-%m-%d').date() if f.get(c) else None for c in ('inicio', 'fim')]
+    except ValueError:
+        raise ValueError('Confira a quantidade, o percentual e as datas.')
+    if not nome:
+        raise ValueError('Dê um nome (ex.: Leve 5, ganhe 5%).')
+    if not 2 <= n <= 100:
+        raise ValueError('A quantidade mínima vai de 2 a 100 itens.')
+    if not 0 < pct <= 50:
+        raise ValueError('O desconto vai de 0,1% a 50%.')
+    if inicio and fim and fim < inicio:
+        raise ValueError('O fim da validade é antes do início.')
+    regra.nome, regra.minimo_itens, regra.percentual = nome, n, round(pct, 2)
+    regra.inicio, regra.fim = inicio, fim
+    regra.ativo = f.get('ativo') == '1'
+    regra.acumula = f.get('acumula') == '1'
+    regra.com_cupom = f.get('com_cupom') == '1'
+    regra.no_pdv, regra.na_loja = f.get('no_pdv') == '1', f.get('na_loja') == '1'
+    if not (regra.no_pdv or regra.na_loja):
+        raise ValueError('Marque onde vale: PDV, loja online ou os dois.')
+
+
+@bp.route('/quantidade/novo', methods=['GET', 'POST'])
+@bp.route('/quantidade/<int:id>', methods=['GET', 'POST'])
+def editar_qtd(id=None):
+    regra = db.get_or_404(DescontoQuantidade, id) if id else DescontoQuantidade(
+        ativo=True, no_pdv=True, na_loja=True, acumula=True, com_cupom=True)
+    if request.method == 'POST':
+        try:
+            _regra_do_form(regra)
+        except ValueError as e:
+            db.session.rollback()
+            flash(str(e), 'danger')
+            return render_template('desconto_qtd_form.html', regra=regra, form=request.form)
+        if regra.id is None:
+            db.session.add(regra)
+        db.session.commit()
+        flash(f'Desconto "{regra.nome}" salvo: {regra.titulo}.', 'success')
+        return redirect(url_for('combos.lista'))
+    return render_template('desconto_qtd_form.html', regra=regra, form=None)
+
+
+@bp.route('/quantidade/<int:id>/ativo', methods=['POST'])
+def alternar_qtd(id):
+    regra = db.get_or_404(DescontoQuantidade, id)
+    regra.ativo = not regra.ativo
+    db.session.commit()
+    flash(f'Desconto "{regra.nome}" {"ativado" if regra.ativo else "desativado"}.', 'success' if regra.ativo else 'info')
+    return redirect(url_for('combos.lista'))
+
+
+@bp.route('/quantidade/<int:id>/excluir', methods=['POST'])
+def excluir_qtd(id):
+    from app.models import Pedido, Venda
+    regra = db.get_or_404(DescontoQuantidade, id)
+    if Venda.query.filter_by(desconto_qtd_id=regra.id).first() or Pedido.query.filter_by(desconto_qtd_id=regra.id).first():
+        regra.ativo = False
+        flash(f'O desconto "{regra.nome}" já foi usado em vendas/pedidos: em vez de excluir, ele foi desativado.', 'info')
+    else:
+        db.session.delete(regra)
+        flash(f'Desconto "{regra.nome}" excluído.', 'success')
+    db.session.commit()
+    return redirect(url_for('combos.lista'))
 
 
 @bp.route('/<int:id>/ativo', methods=['POST'])

@@ -28,6 +28,10 @@
                 <span>R$ {{ ('%.2f'|format(b[1].quantidade * b[1].preco_unitario)).replace('.', ',') }}</span></li>
             {% endif %}
             {% endfor %}
+            {% if pedido.desconto_qtd_id and pedido.regra_qtd and pedido.desconto_qtd %}
+            <li class="cupom-item"><span>🛍️ {{ ('%g'|format(pedido.regra_qtd.percentual)).replace('.', ',') }}% por levar {{ pedido.regra_qtd.minimo_itens }}+ itens <small>(já descontado nos itens)</small></span>
+                <span class="economia">− R$ {{ ('%.2f'|format(pedido.desconto_qtd)).replace('.', ',') }}</span></li>
+            {% endif %}
             {% if pedido.cupom_id and pedido.cupom and pedido.desconto_cupom %}
             <li class="cupom-item"><span>🎟️ Cupom {{ pedido.cupom.codigo }} <small>(já descontado nos itens)</small></span>
                 <span class="economia">− R$ {{ ('%.2f'|format(pedido.desconto_cupom)).replace('.', ',') }}</span></li>

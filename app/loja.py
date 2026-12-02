@@ -182,8 +182,10 @@ def index():
         i['combos'] = [c['id'] for c in combos if i['id'] in c['produtos']]
         promo = [c['preco'] for c in combos if c['promocao'] and i['id'] in c['produtos'] and c['preco'] < i['preco'] - 0.004]
         i['promo'] = min(promo) if promo else None
+    from app import desconto_qtd
+    regras_qtd = [desconto_qtd.regra_dict(r) for r in desconto_qtd.validas('loja')]
     return render_template('loja/index.html', empresa=emp, itens=itens, categorias=categorias, pagamentos=pagamentos,
-                           combos=combos)
+                           combos=combos, regras_qtd=regras_qtd)
 
 
 @bp.route('/foto/<int:id>')
@@ -287,6 +289,12 @@ def fazer_pedido():
                     observacao=None if (chave_nome(cliente.nome) + ' ').startswith(chave_nome(nome) + ' ')
                     else f'Nome no pedido: {nome}'[:255])
     linhas = linhas_do_carrinho(pedidos_itens, produtos)
+    # "leve N itens, ganhe X%": vem antes do cupom (com cupom, só vale a regra marcada "junto com cupom")
+    from app import desconto_qtd
+    tem_cupom = bool((dados.get('cupom') or '').strip())
+    linhas, regra_qtd, desconto_qtd_v = desconto_qtd.aplicar(linhas, 'loja', tem_cupom=tem_cupom)
+    if regra_qtd is not None:
+        pedido.desconto_qtd_id, pedido.desconto_qtd = regra_qtd.id, desconto_qtd_v
     # cupom: conferido de novo aqui (limite por cliente só dá para ver agora que o cliente é conhecido)
     cupom = None
     if (dados.get('cupom') or '').strip():
@@ -360,7 +368,9 @@ def conferir_cupom():
         cp.checar(cupom, 'loja')
         if not itens:
             raise cp.CupomInvalido('Coloque produtos no carrinho para usar o cupom.')
-        desconto = cp.calcular(cupom, linhas_do_carrinho(itens, produtos))
+        from app import desconto_qtd
+        linhas, _, _ = desconto_qtd.aplicar(linhas_do_carrinho(itens, produtos), 'loja', tem_cupom=True)
+        desconto = cp.calcular(cupom, linhas)
     except cp.CupomInvalido as e:
         return jsonify(ok=False, erro=str(e))
     return jsonify(cp.resposta(cupom, desconto))

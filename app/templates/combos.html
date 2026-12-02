@@ -4,6 +4,7 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <h2 class="mb-0">Combos e promoções</h2>
         <div class="d-flex gap-2">
+            <a href="{{ url_for('combos.editar_qtd') }}" class="btn btn-outline-success">+ Desconto por quantidade</a>
             <a href="{{ url_for('combos.editar', tipo='promocao') }}" class="btn btn-outline-success">+ Preço promocional</a>
             <a href="{{ url_for('combos.editar') }}" class="btn btn-success">+ Novo combo</a>
         </div>
@@ -21,6 +22,39 @@
             {% else %}<span class="badge bg-secondary ms-1">desligada</span>{% endif %}</span>
         <span class="small" style="color:#ddd">{{ 'Ver preços, ajustar ou desligar ›' if empresa.black_ativo else 'Abrir ›' }}</span>
     </a>
+
+    {% if regras_qtd %}
+    <h5 class="mt-2">🛍️ Desconto por quantidade <small class="text-muted fs-6">(leve N itens, ganhe X% no carrinho)</small></h5>
+    <div class="table-responsive mb-3">
+    <table class="table table-sm align-middle">
+        <thead><tr><th>Nome</th><th>Regra</th><th>Vale em</th><th>Situação</th><th></th></tr></thead>
+        <tbody>
+        {% for r in regras_qtd %}
+        <tr class="{{ '' if r.valido(hoje) else 'text-muted' }}">
+            <td><a href="{{ url_for('combos.editar_qtd', id=r.id) }}" class="fw-semibold">{{ r.nome }}</a>
+                <div class="small text-muted">{{ 'conta itens em combo/promoção' if r.acumula else 'só itens a preço cheio' }}
+                    · {{ 'junto com cupom' if r.com_cupom else 'não junta com cupom' }}</div></td>
+            <td class="text-nowrap">{{ r.minimo_itens }}+ itens → <strong>{{ ('%g'|format(r.percentual)).replace('.', ',') }}%</strong></td>
+            <td class="small">{{ ['PDV' if r.no_pdv, 'Loja' if r.na_loja]|select|join(' + ') }}</td>
+            <td class="small">
+                {% if not r.ativo %}<span class="badge bg-secondary">Desativado</span>
+                {% elif r.inicio and r.inicio > hoje %}<span class="badge bg-info text-dark">Começa {{ r.inicio.strftime('%d/%m') }}</span>
+                {% elif r.fim and r.fim < hoje %}<span class="badge bg-secondary">Venceu {{ r.fim.strftime('%d/%m') }}</span>
+                {% else %}<span class="badge bg-success">Valendo</span>{% if r.fim %} até {{ r.fim.strftime('%d/%m') }}{% endif %}{% endif %}
+            </td>
+            <td class="text-nowrap text-end">
+                <form method="POST" action="{{ url_for('combos.alternar_qtd', id=r.id) }}" class="d-inline">
+                    <button class="btn btn-sm btn-outline-secondary">{{ 'Desativar' if r.ativo else 'Ativar' }}</button></form>
+                <form method="POST" action="{{ url_for('combos.excluir_qtd', id=r.id) }}" class="d-inline"
+                      data-msg="Excluir o desconto {{ r.nome }}?" onsubmit="return confirm(this.dataset.msg)">
+                    <button class="btn btn-sm btn-outline-danger" title="Excluir">✕</button></form>
+            </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% endif %}
 
     {% if not combos %}
         <div class="alert alert-light border">Nenhum combo ainda. Crie o primeiro: por exemplo
