@@ -41,7 +41,7 @@
                 <td>{{ produto.nome }}</td>
                 <td><small>{{ produto.categoria or '' }}</small></td>
                 <td data-v="{{ produto.custo }}">R$ {{ "%.2f"|format(produto.custo) }}</td>
-                <td data-v="{{ produto.preco }}">R$ {{ "%.2f"|format(produto.preco) }}</td>
+                <td data-v="{{ produto.preco }}" class="celula-preco">R$ {{ "%.2f"|format(produto.preco) }}</td>
                 {% set sug = sugestoes.get(produto.id) %}
                 <td class="text-nowrap" data-v="{{ sug or '' }}">
                     {% if sug %}R$ {{ "%.2f"|format(sug) }}
@@ -49,8 +49,14 @@
                     {% else %}—{% endif %}
                 </td>
                 <td>{{ produto.quantidade }}</td>
-                <td>
+                <td class="text-nowrap">
                     <a href="{{ url_for('main.editar_produto', id=produto.id) }}" class="btn btn-warning btn-sm">Editar</a>
+                    {% if sug and (produto.preco - sug)|abs >= 0.005 and not produto.preco_normal %}
+                    <form method="post" action="{{ url_for('main.usar_preco_sugerido', id=produto.id) }}" class="d-inline form-sugerido"
+                          data-nome="{{ produto.nome }}" data-de="{{ '%.2f'|format(produto.preco) }}" data-para="{{ '%.2f'|format(sug) }}">
+                        <button type="submit" class="btn btn-outline-success btn-sm" title="Trocar o preço de venda para R$ {{ '%.2f'|format(sug) }}">💡 Usar sugerido</button>
+                    </form>
+                    {% endif %}
                 </td>
                 </tr>
             {% endfor %}
@@ -64,6 +70,33 @@
 document.getElementById('filtro-produtos').addEventListener('input', (ev) => {
     const q = ev.target.value.trim().toLowerCase();
     document.querySelectorAll('tr.linha-produto').forEach(tr => { tr.style.display = !q || tr.dataset.busca.includes(q) ? '' : 'none'; });
+});
+
+// "Usar sugerido": troca o preço sem recarregar a página (mantém busca e rolagem)
+const brl = v => 'R$ ' + Number(v).toFixed(2).replace('.', ',');
+document.querySelectorAll('form.form-sugerido').forEach(form => {
+    form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const d = form.dataset;
+        if (!confirm(`Mudar o preço de "${d.nome}"\nde ${brl(d.de)} para ${brl(d.para)}?`)) return;
+        const btn = form.querySelector('button');
+        btn.disabled = true;
+        try {
+            const r = await fetch(form.action, { method: 'POST', headers: { 'Accept': 'application/json' } });
+            const j = await r.json();
+            if (!j.ok) { alert(j.erro || 'Não foi possível mudar o preço.'); btn.disabled = false; return; }
+            const tr = form.closest('tr');
+            const cel = tr.querySelector('.celula-preco');
+            cel.textContent = 'R$ ' + Number(j.preco).toFixed(2);
+            cel.dataset.v = j.preco;
+            cel.classList.add('text-success', 'fw-bold');
+            tr.querySelectorAll('.badge').forEach(b => { if (b.textContent.trim() === 'abaixo') b.remove(); });
+            form.replaceWith(Object.assign(document.createElement('span'), { className: 'badge bg-success ms-1', textContent: '✓ preço atualizado' }));
+        } catch (e) {
+            alert('Erro de conexão: o preço não foi alterado.');
+            btn.disabled = false;
+        }
+    });
 });
 </script>
 {% endblock %}

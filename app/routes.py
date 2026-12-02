@@ -481,6 +481,33 @@ def vendas_realizadas():
         data_fim=data_fim_str
     )
 
+@bp.route('/produto/<int:id>/usar-sugerido', methods=['POST'])
+def usar_preco_sugerido(id):
+    """Botão da lista de produtos: troca o preço de venda pelo sugerido (custo + margem + taxa)."""
+    from app.precificacao import preco_sugerido
+    produto = db.get_or_404(Produto, id)
+    params = parametros_preco()
+    sug = preco_sugerido(produto.custo, params['margem'], params['taxa'])
+    quer_json = request.accept_mimetypes.best == 'application/json'
+    erro = None
+    if sug is None:
+        erro = 'Sem custo cadastrado: não dá para calcular o preço sugerido.'
+    elif produto.preco_normal:
+        erro = 'A Black Friday está ligada neste produto: desligue a Black antes de mudar o preço.'
+    if erro:
+        if quer_json:
+            return jsonify(ok=False, erro=erro), 400
+        flash(erro, 'warning')
+        return redirect(url_for('main.produtos'))
+    antes = produto.preco
+    produto.preco = sug
+    db.session.commit()
+    if quer_json:
+        return jsonify(ok=True, preco=sug, antes=antes)
+    brl = lambda v: f'R$ {v:.2f}'.replace('.', ',')
+    flash(f'Preço de "{produto.nome}" mudou de {brl(antes)} para {brl(sug)}.', 'success')
+    return redirect(url_for('main.produtos'))
+
 @bp.route('/produto/edit/<int:id>', methods=['GET', 'POST'])
 def editar_produto(id):
     # Busca o produto no banco de dados pelo ID, ou retorna erro 404 se não encontrar
