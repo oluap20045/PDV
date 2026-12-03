@@ -494,18 +494,14 @@ body.black .vazio, body.black .secao-cabeca { color: #eee; }
     box-shadow: 0 4px 10px -4px rgba(43, 26, 16, .6);
 }
 .aviso-agendado { display: flex; gap: 10px; align-items: flex-start; background: #fff3dc; color: #6b4400; }
-.presentes {
-    margin: 14px 0 4px; padding: 12px 14px; border-radius: 16px; color: #fff;
-    background: linear-gradient(135deg, #1f5a37 0%, #2f7d4a 60%, #3d8f57 100%);
-    box-shadow: var(--sombra);
+.categorias .chip-presente { background: #2f7d4a; color: #fff; border-color: #2f7d4a; }
+.categorias .chip-presente.ativo { background: #1f5a37; border-color: #1f5a37; box-shadow: 0 0 0 2px var(--dourado); }
+@media (max-width: 600px) {
+    /* combo mais baixo no celular: produto aparece na primeira tela */
+    .oferta { padding: 10px 12px 10px; }
+    .oferta-fotos { height: 58px; margin: 18px 0 4px; }
+    .oferta-preco { font-size: 1.4rem; }
+    .oferta-ver { margin-top: 4px; }
 }
-.presentes h2 { margin: 0 0 8px; font: 800 1.12rem/1.2 var(--titulo); color: #fff; }
-.presentes h2 small { display: block; font: 500 .8rem/1.3 "Inter", system-ui, sans-serif; color: #d6eedd; }
-.presentes-faixas { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; }
-.presentes-faixas::-webkit-scrollbar { display: none; }
-.presentes .chip-presente { flex: 0 0 auto; padding: 6px 14px; }
-.presentes .chip-presente { background: #fff; color: #1f5a37; border-color: transparent; font-weight: 600; }
-.presentes .chip-presente.ativo { background: var(--dourado); color: var(--cacau-800); }
-.presentes .chip-presente:focus-visible { outline: 3px solid var(--dourado); outline-offset: 2px; }
 .carrinho-entrega { margin: -6px 16px 6px; font-size: .86rem; color: var(--texto-2); }
 .carrinho-entrega strong { color: var(--cacau-700); }

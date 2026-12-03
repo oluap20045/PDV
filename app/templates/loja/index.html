@@ -84,14 +84,6 @@
             </div>
         </section>
         {% endif %}
-        {% if presentes %}
-        <section class="presentes" aria-labelledby="presentes-titulo">
-            <h2 id="presentes-titulo"><span aria-hidden="true">🎄</span> Presentes de Natal <small>amigo secreto, professora, vizinho</small></h2>
-            <div class="presentes-faixas">
-                {% for f in presentes %}<button type="button" class="chip chip-presente" data-ate="{{ f.ate }}">até <strong>R$ {{ f.ate }}</strong></button>{% endfor %}
-            </div>
-        </section>
-        {% endif %}
         <div class="secao-cabeca secao-produtos" id="lista-produtos">
             <h2>Tudo a pronta entrega</h2>
             <label class="ordenar">Ordenar
@@ -107,11 +99,13 @@
         {% if categorias|length > 1 %}
         <nav class="categorias" aria-label="Categorias">
             <button type="button" class="chip ativo" data-cat="">Tudo</button>
+            {% for f in presentes %}<button type="button" class="chip chip-presente" data-ate="{{ f.ate }}">🎄 Presente até R$ {{ f.ate }}</button>{% endfor %}
             {% for c in categorias %}<button type="button" class="chip" data-cat="{{ c }}">{{ c }}</button>{% endfor %}
             <button type="button" class="chip chip-combo ativo" id="chip-combo" hidden></button>
         </nav>
         {% else %}
         <nav class="categorias" aria-label="Filtro"><button type="button" class="chip" data-cat="">Tudo</button>
+            {% for f in presentes %}<button type="button" class="chip chip-presente" data-ate="{{ f.ate }}">🎄 Presente até R$ {{ f.ate }}</button>{% endfor %}
             <button type="button" class="chip chip-combo ativo" id="chip-combo" hidden></button></nav>
         {% endif %}
 

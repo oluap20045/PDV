@@ -130,10 +130,12 @@ def _vitrine():
     # ordem padrão = mais pedidos primeiro; sem venda ainda: com foto antes, depois chocolate antes de "Outros"
     itens.sort(key=lambda i: (-i['vendidos'], i['foto'] is None, i['categoria'] == 'Outros', -i['preco']))
     top = [i for i in itens if i['vendidos'] >= 2][:TOP_MAIS_PEDIDOS]
+    poucos = 0
     for i in itens:
         i['top'] = i in top
-        # escassez só onde é verdade e ajuda: produto que sai bem e está acabando (não em todo card de estoque 1)
-        i['poucos'] = i['max'] <= 2 and i['vendidos'] >= 2 and not i['isca']
+        # escassez só onde é verdade e ajuda: produto que sai bem e está acabando; no máximo 4 (selo demais vira ruído)
+        i['poucos'] = i['max'] <= 2 and i['vendidos'] >= 2 and not i['isca'] and poucos < 4
+        poucos += i['poucos']
     return itens
 
 
