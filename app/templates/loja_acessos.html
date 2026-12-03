@@ -116,6 +116,8 @@
             <div class="det">R$ {{ ('%.2f'|format(cards.vendido)).replace('.', ',') }} (sem cancelados)</div></div>
         <div class="ac-card"><div class="rotulo">Conversão</div><div class="valor">{{ ('%.1f'|format(cards.conversao)).replace('.', ',') }}%</div>
             <div class="det">de quem acessou, quantos pediram</div></div>
+        <div class="ac-card"><div class="rotulo">Saíram sem tocar em nada</div><div class="valor">{{ cards.rejeicao }}%</div>
+            <div class="det">{{ cards.sairam }} pessoa(s) abriram a loja e foram embora sem clicar · quanto menor, melhor</div></div>
     </div>
 
     <div class="ac-bloco mb-3">
@@ -142,8 +144,11 @@
         <div class="ac-bloco">
             <h3>De onde vieram</h3>
             {{ ranking(origens, 'Sem acessos neste período.') }}
+            {% if pedidos_origem %}<p class="small mt-2 mb-1"><strong>Pedidos por origem:</strong>
+                {% for o, n in pedidos_origem|dictsort(by='value', reverse=true) %}{{ o }} {{ n }}{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
             <p class="small text-muted mt-2 mb-0">“direto” = digitou o endereço, leu o QR Code ou o app não informou.
-                Para saber o que veio do folder, use links com <code>?o=folder</code>.</p>
+                Marque cada divulgação no link: <code>?o=insta-story</code>, <code>?o=grupo-condominio</code>, <code>?o=folder</code>…
+                Assim você vê qual anúncio traz pedido. No seu celular, abra uma vez com <code>?nao_contar=1</code> para suas visitas não entrarem na conta.</p>
         </div>
         <div class="ac-bloco">
             <h3>Aparelho</h3>

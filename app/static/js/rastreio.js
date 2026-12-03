@@ -41,7 +41,7 @@
     const pagina = document.body.dataset.pagina || 'loja';
 
     function enviar(tipo, alvo, produto) {
-        const corpo = JSON.stringify({v: visitante, o: origem, p: pagina,
+        const corpo = JSON.stringify({v: visitante, o: origem, p: pagina, w: navigator.webdriver ? 1 : 0,
             eventos: [{t: tipo, a: alvo ? String(alvo).slice(0, 120) : null, id: produto ? +produto : null}]});
         try {
             if (navigator.sendBeacon && navigator.sendBeacon(url, new Blob([corpo], {type: 'application/json'}))) return;

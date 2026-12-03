@@ -10,13 +10,14 @@ import re
 import secrets
 import time
 from collections import defaultdict, deque
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 
 from app import db
-from app.models import Cliente, Cupom, Empresa, LojaEvento, Pedido, PedidoItem, Produto, ProdutoFoto, TIPOS_EVENTO
+from app.models import (Cliente, Cupom, Empresa, ItemVenda, LojaEvento, Pedido, PedidoItem, Produto, ProdutoFoto,
+                        TIPOS_EVENTO, Venda)
 from app.pedidos import agora, alocar
 from app import pix
 from app.combos import agrupar, aplicar as aplicar_combos, combo_dict, combos_validos
@@ -90,12 +91,32 @@ def preco_no_carrinho(p, tem_outro):
     return round(p.preco_normal if eh_isca(p) and not tem_outro else p.preco, 2)
 
 
+DIAS_MAIS_PEDIDOS = 45
+TOP_MAIS_PEDIDOS = 4
+
+
+def mais_vendidos(dias=DIAS_MAIS_PEDIDOS):
+    """{produto_id: unidades} vendidas nos últimos `dias` (PDV + loja) + o que está em pedido aberto da loja."""
+    desde = agora() - timedelta(days=dias)
+    vendas = (db.session.query(ItemVenda.produto_id, db.func.sum(ItemVenda.quantidade))
+              .join(Venda, Venda.id == ItemVenda.venda_id).filter(Venda.data >= desde)
+              .group_by(ItemVenda.produto_id).all())
+    total = {pid: int(q or 0) for pid, q in vendas}
+    abertos = (db.session.query(PedidoItem.produto_id, db.func.sum(PedidoItem.quantidade))
+               .join(Pedido, Pedido.id == PedidoItem.pedido_id)
+               .filter(Pedido.status == 'aberto', Pedido.criado_em >= desde).group_by(PedidoItem.produto_id).all())
+    for pid, q in abertos:
+        total[pid] = total.get(pid, 0) + int(q or 0)
+    return total
+
+
 def _vitrine():
     livre = estoque_livre()
+    vendidos = mais_vendidos()
     produtos = (Produto.query.filter_by(na_loja=True).options(db.selectinload(Produto.foto))   # fotos numa consulta só
                 .order_by(Produto.categoria, Produto.nome).all())
     itens = []
-    for p in produtos:
+    for n, p in enumerate(produtos):
         disp = livre(p)
         if disp > 0 and p.preco > 0:
             isca = eh_isca(p)
@@ -104,8 +125,67 @@ def _vitrine():
                           'categoria': (p.categoria or 'Outros').strip() or 'Outros', 'descricao': p.descricao or '',
                           'foto': url_for('loja.foto', id=p.id, v=p.foto.versao) if p.foto else None,
                           # Black Friday: preço de tabela guardado = "de R$ X por R$ Y" e o % de desconto
-                          'de': round(p.preco_normal, 2) if p.preco_normal and p.preco_normal > p.preco + 0.004 else None})
+                          'de': round(p.preco_normal, 2) if p.preco_normal and p.preco_normal > p.preco + 0.004 else None,
+                          'vendidos': vendidos.get(p.id, 0), 'ordem_cat': n})
+    # ordem padrão = mais pedidos primeiro; sem venda ainda: com foto antes, depois chocolate antes de "Outros"
+    itens.sort(key=lambda i: (-i['vendidos'], i['foto'] is None, i['categoria'] == 'Outros', -i['preco']))
+    top = [i for i in itens if i['vendidos'] >= 2][:TOP_MAIS_PEDIDOS]
+    for i in itens:
+        i['top'] = i in top
+        # escassez só onde é verdade e ajuda: produto que sai bem e está acabando (não em todo card de estoque 1)
+        i['poucos'] = i['max'] <= 2 and i['vendidos'] >= 2 and not i['isca']
     return itens
+
+
+def prova_social(dias=30):
+    """Quantos clientes diferentes (identificados) compraram nos últimos `dias`: '23 vizinhos compraram'."""
+    desde = agora() - timedelta(days=dias)
+    clientes = {cid for (cid,) in db.session.query(Venda.cliente_id).join(Cliente, Cliente.id == Venda.cliente_id)
+                .filter(Venda.data >= desde, Cliente.padrao.is_(False)).distinct()}
+    clientes |= {cid for (cid,) in db.session.query(Pedido.cliente_id)
+                 .filter(Pedido.origem == 'loja', Pedido.status != 'cancelado', Pedido.criado_em >= desde).distinct()}
+    return len(clientes)
+
+
+def presentes_natal(itens, hoje=None):
+    """De 15/11 a 24/12: faixas de preço para presente ('até R$ 30'), só as que têm produto."""
+    hoje = hoje or agora().date()
+    if not (date(hoje.year, 11, 15) <= hoje <= date(hoje.year, 12, 24)):
+        return []
+    faixas = []
+    for limite in (20, 30, 50, 100):
+        n = sum(1 for i in itens if (i.get('promo') or i['preco']) <= limite)
+        if n and (not faixas or n > faixas[-1]['n']):
+            faixas.append({'ate': limite, 'n': n})
+    return faixas
+
+
+def agendamento(emp, agora_=None):
+    """Loja no automático e fora do horário: em vez de 'fechada', aceita pedido agendado para a próxima entrega
+    (se ela for em até 2 dias). Devolve o datetime da próxima abertura ou None."""
+    if emp.loja_modo != 'auto':
+        return None
+    aberta, proxima = emp.loja_situacao(agora_)
+    if aberta or proxima is None or proxima - (agora_ or agora()) > timedelta(days=2):
+        return None
+    return proxima
+
+
+def entrega_texto(emp, proxima=None):
+    """'hoje entre 18:00 e 23:00' / 'amanhã às 18:00' — quando o pedido feito agora chega."""
+    if proxima is not None:
+        return _quando(proxima)
+    momento = agora()
+    j = emp.janela_em(momento) or emp.janela_do_dia(momento.date())
+    if j and j[1] > momento:
+        if j[0] <= momento:
+            return f'hoje, até as {j[1].strftime("%H:%M")}'
+        return f'hoje entre {j[0].strftime("%H:%M")} e {j[1].strftime("%H:%M")}'
+    for d in range(1, 8):
+        j = emp.janela_do_dia(momento.date() + timedelta(days=d))
+        if j:
+            return _quando(j[0])
+    return None
 
 
 def _whatsapp_loja(emp):
@@ -154,10 +234,11 @@ def _sorteio_aberto():
 def index():
     emp = Empresa.atual()
     aberta, proxima = emp.loja_situacao()
-    if not aberta:
+    agendado = agendamento(emp)
+    if not aberta and agendado is None:
         return render_template('loja/fechada.html', empresa=emp, proxima=_quando(proxima)), 503
     itens = _vitrine()
-    categorias = list(dict.fromkeys(i['categoria'] for i in itens))
+    categorias = list(dict.fromkeys(i['categoria'] for i in sorted(itens, key=lambda i: i['ordem_cat'])))
     pagamentos = PAGAMENTOS
     na_vitrine = {i['id'] for i in itens}
     por_id = {i['id']: i for i in itens}
@@ -184,8 +265,12 @@ def index():
         i['promo'] = min(promo) if promo else None
     from app import desconto_qtd
     regras_qtd = [desconto_qtd.regra_dict(r) for r in desconto_qtd.validas('loja')]
+    vizinhos = prova_social()
     return render_template('loja/index.html', empresa=emp, itens=itens, categorias=categorias, pagamentos=pagamentos,
-                           combos=combos, regras_qtd=regras_qtd)
+                           combos=combos, regras_qtd=regras_qtd, presentes=presentes_natal(itens),
+                           vizinhos=vizinhos if vizinhos >= 5 else 0,
+                           agendado=_quando(agendado) if agendado else None,
+                           entrega=entrega_texto(emp, agendado))
 
 
 @bp.route('/foto/<int:id>')
@@ -200,7 +285,8 @@ def foto(id):
 def fazer_pedido():
     emp = Empresa.atual()
     aberta, proxima = emp.loja_situacao()
-    if not aberta:
+    agendado = agendamento(emp)
+    if not aberta and agendado is None:
         msg = 'A loja acabou de fechar.' + (f' Abrimos {_quando(proxima)}.' if proxima else '')
         return jsonify(erro=msg), 503
     dados = request.get_json(silent=True) or {}
@@ -288,6 +374,9 @@ def fazer_pedido():
                     # ("Kethleen" para "Kethleen Kristine Trapp" é a mesma pessoa: não anota)
                     observacao=None if (chave_nome(cliente.nome) + ' ').startswith(chave_nome(nome) + ' ')
                     else f'Nome no pedido: {nome}'[:255])
+    if agendado is not None:                    # feito com a loja fechada: entra para a próxima entrega
+        pedido.previsao = agendado.date()
+        pedido.observacao = (f'Agendado para {_quando(agendado)}' + (f' · {pedido.observacao}' if pedido.observacao else ''))[:255]
     linhas = linhas_do_carrinho(pedidos_itens, produtos)
     # "leve N itens, ganhe X%": vem antes do cupom (com cupom, só vale a regra marcada "junto com cupom")
     from app import desconto_qtd
@@ -403,7 +492,7 @@ def evento():
     if len(fila) >= LIMITE_EVENTOS:
         return '', 204
     dados = request.get_json(force=True, silent=True)
-    if not isinstance(dados, dict):
+    if not isinstance(dados, dict) or dados.get('w'):     # w = navigator.webdriver: navegador automatizado (robô)
         return '', 204
     visitante = re.sub(r'[^a-f0-9]', '', str(dados.get('v') or ''))[:24]
     if len(visitante) != 24:
@@ -679,6 +768,14 @@ def acessos():
 
     pedidos_reais = Pedido.query.filter(Pedido.origem == 'loja', Pedido.criado_em >= inicio,
                                         Pedido.status != 'cancelado').all()
+    # rejeição: entrou na loja e saiu sem tocar em nada (nem rolar para categoria, combo, produto, carrinho)
+    na_loja_vis = {e.visitante for e in visitas if e.pagina in ('loja', None)}
+    mexeram = {e.visitante for e in eventos if e.tipo != 'visita'}
+    sairam = len(na_loja_vis - mexeram)
+    pediram = quem('pedido')
+    pedidos_origem = defaultdict(int)
+    for v in pediram:
+        pedidos_origem[origem_de.get(v, 'direto')] += 1
     cards = {
         'visitantes': len(visitantes),
         'novos': len(visitantes - ja_vieram),
@@ -688,6 +785,8 @@ def acessos():
         'pedidos': len(pedidos_reais),
         'vendido': round(sum(p.total for p in pedidos_reais), 2),
         'conversao': round(100 * len(quem('pedido')) / len(visitantes), 1) if visitantes else 0,
+        'sairam': sairam,
+        'rejeicao': round(100 * sairam / len(na_loja_vis)) if na_loja_vis else 0,
     }
     return render_template(
         'loja_acessos.html', periodo=periodo, PERIODOS=PERIODOS, cards=cards, funil=funil, serie=serie, pico=pico,
@@ -695,6 +794,6 @@ def acessos():
         categorias=_contagem((e.alvo or 'Tudo', e.visitante) for e in eventos if e.tipo == 'categoria'),
         cliques=_contagem((TIPOS_EVENTO[e.tipo] + (f' — {e.alvo}' if e.tipo == 'clique' and e.alvo else ''), e.visitante)
                           for e in eventos if e.tipo not in ('visita', 'adicionar', 'categoria')),
-        origens=_contagem((o, v) for v, o in origem_de.items()),
+        origens=_contagem((o, v) for v, o in origem_de.items()), pedidos_origem=dict(pedidos_origem),
         aparelhos=_contagem((a, v) for v, a in aparelho_de.items()),
         recentes=list(reversed(eventos[-40:])), TIPOS=TIPOS_EVENTO, na_loja=_na_loja_agora(), AGORA_MIN=AGORA_MIN, momento=agora_)

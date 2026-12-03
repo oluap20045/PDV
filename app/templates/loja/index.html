@@ -20,6 +20,7 @@
         <h1>Bateu a vontade?<br><em>A gente leva.</em></h1>
         <p class="hero-sub">Escolha seus chocolates, faça o pedido em 3 toques e pague só na entrega.</p>
         {% endif %}
+        {% if vizinhos %}<p class="hero-prova"><span aria-hidden="true">🏠</span> <strong>{{ vizinhos }} vizinhos</strong> compraram com a gente nos últimos 30 dias</p>{% endif %}
         {% set vitrine_fotos = itens|selectattr('foto')|map(attribute='foto')|list %}
         {% if vitrine_fotos|length >= 3 %}
         <div class="hero-fotos" aria-hidden="true">
@@ -37,6 +38,7 @@
             {% if combos %}<span class="pilula"><span aria-hidden="true">🏷️</span> Desconto automático</span>{% endif %}
         </div>
     </section>
+    {% if agendado %}<div class="aviso aviso-agendado"><span aria-hidden="true">🌙</span> <div><strong>Estamos fechados agora,</strong> mas você já pode pedir: começamos a entregar <strong>{{ agendado }}</strong>.</div></div>{% endif %}
     {% if empresa.loja_aviso %}<div class="aviso">{{ empresa.loja_aviso }}</div>{% endif %}
     {% if sorteio_aberto %}
     <a class="chamada-sorteio" href="{{ url_for('sorteio_publico.pagina', codigo=sorteio_aberto.codigo) }}" data-rastro="clique|Chamada do sorteio">
@@ -82,11 +84,20 @@
             </div>
         </section>
         {% endif %}
-        <div class="secao-cabeca secao-produtos">
+        {% if presentes %}
+        <section class="presentes" aria-labelledby="presentes-titulo">
+            <h2 id="presentes-titulo"><span aria-hidden="true">🎄</span> Presentes de Natal <small>amigo secreto, professora, vizinho</small></h2>
+            <div class="presentes-faixas">
+                {% for f in presentes %}<button type="button" class="chip chip-presente" data-ate="{{ f.ate }}">até <strong>R$ {{ f.ate }}</strong></button>{% endfor %}
+            </div>
+        </section>
+        {% endif %}
+        <div class="secao-cabeca secao-produtos" id="lista-produtos">
             <h2>Tudo a pronta entrega</h2>
             <label class="ordenar">Ordenar
                 <select id="ordenar">
-                    <option value="">Categorias</option>
+                    <option value="">Mais pedidos</option>
+                    <option value="cat">Categorias</option>
                     <option value="menor">Menor preço</option>
                     <option value="maior">Maior preço</option>
                     <option value="nome">Nome (A–Z)</option>
@@ -107,12 +118,13 @@
         <div class="grade" id="grade">
             {% for i in itens %}
             <article class="produto" data-id="{{ i.id }}" data-cat="{{ i.categoria }}" data-combos="{{ i.combos|join(' ') }}"
-                     data-ordem="{{ loop.index0 }}" data-preco="{{ '%.2f'|format(i.promo or i.preco) }}">
+                     data-ordem="{{ loop.index0 }}" data-ordem-cat="{{ i.ordem_cat }}" data-preco="{{ '%.2f'|format(i.promo or i.preco) }}">
                 <div class="produto-foto">
                     {% if i.de and not i.promo %}<span class="selo-combo selo-black">−{{ ((1 - i.preco / i.de) * 100)|int }}%</span>
                     {% elif i.promo %}<span class="selo-combo selo-promo">Promoção</span>
                     {% else %}{% for c in combos if c.id in i.combos and not c.promocao %}{% if loop.first %}<span class="selo-combo">{{ c.quantidade }} por {{ reais(c.preco) }}</span>{% endif %}{% endfor %}{% endif %}
-                    {% if i.max == 1 %}<span class="selo-poucos">Última unidade!</span>{% endif %}
+                    {% if i.top %}<span class="selo-top">⭐ Mais pedido</span>{% endif %}
+                    {% if i.poucos %}<span class="selo-poucos">{{ 'Última unidade!' if i.max == 1 else 'Últimas unidades' }}</span>{% endif %}
                     {% if i.foto %}<img src="{{ i.foto }}" alt="{{ i.nome }}" loading="lazy">
                     {% else %}<span aria-hidden="true">🍫</span>{% endif %}
                 </div>
@@ -167,6 +179,7 @@
             <p id="cupom-status" class="cupom-status" role="status"></p>
         </div>
         <div class="carrinho-total">Total <strong>R$ <span id="carrinho-total">0,00</span></strong></div>
+        {% if entrega %}<p class="carrinho-entrega"><span aria-hidden="true">🛵</span> {{ 'Pedido agendado: começamos a entregar' if agendado else 'Chega' }} <strong>{{ entrega }}</strong> · pague na entrega</p>{% endif %}
 
         <form id="form-pedido" class="form-pedido" novalidate data-cupom="{{ url_for('loja.conferir_cupom') }}">
             <label>Seu nome

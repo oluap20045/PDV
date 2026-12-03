@@ -206,6 +206,7 @@
 
     // ordenação da grade (preço já com a promoção; nome em ordem alfabética do português)
     const ORDENS = {
+        cat: (a, b) => a.dataset.ordemCat - b.dataset.ordemCat,
         menor: (a, b) => a.dataset.preco - b.dataset.preco || a.dataset.ordem - b.dataset.ordem,
         maior: (a, b) => b.dataset.preco - a.dataset.preco || a.dataset.ordem - b.dataset.ordem,
         nome: (a, b) => a.querySelector('h3').textContent.localeCompare(b.querySelector('h3').textContent, 'pt-BR'),
@@ -238,7 +239,18 @@
             if (b.classList.contains('adicionar') || b.classList.contains('mais')) definir(id, (carrinho[id] || 0) + 1);
             if (b.classList.contains('menos')) definir(id, (carrinho[id] || 0) - 1);
         }
+        if (b.classList.contains('chip-presente')) {          // presentes de Natal: até R$ X, do mais caro ao mais barato
+            const ate = +b.dataset.ate;
+            rastro('categoria', 'Presente até R$ ' + ate);
+            filtrar(p => +p.dataset.preco <= ate + 0.004, null);
+            document.querySelectorAll('.chip-presente').forEach(c => c.classList.toggle('ativo', c === b));
+            ordenar('maior');
+            if (seletor) seletor.value = 'maior';
+            ($('#lista-produtos') || $('#grade')).scrollIntoView({behavior: 'smooth', block: 'start'});
+            return;
+        }
         if (b.classList.contains('chip')) {
+            document.querySelectorAll('.chip-presente').forEach(c => c.classList.remove('ativo'));
             const cat = b.id === 'chip-combo' ? '' : (b.dataset.cat || '');   // tocar no combo escolhido = ver tudo
             rastro('categoria', cat || 'Tudo');
             filtrar(p => !cat || p.dataset.cat === cat, cat ? b : document.querySelector('.chip[data-cat=""]'));

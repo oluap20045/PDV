@@ -471,3 +471,41 @@ body.black .vazio, body.black .secao-cabeca { color: #eee; }
 .lista-itens .cupom-item { color: var(--verde); }
 .lista-itens .cupom-item small { display: block; color: var(--texto-2); font-size: .8rem; }
 .lista-itens .cupom-item .economia { font-weight: 700; white-space: nowrap; }
+
+/* ---------- conversão: topo enxuto no celular, prova social, mais pedidos, presentes, agendado */
+.hero-prova { margin: 0 0 14px; font-size: .92rem; color: var(--creme); }
+.hero-prova strong { color: var(--dourado); }
+@media (max-width: 600px) {
+    /* o produto precisa aparecer já na primeira tela: topo baixo, pílulas numa linha que rola de lado */
+    .hero { padding: 18px 16px 14px; margin-bottom: 14px; border-radius: 20px; }
+    .hero-sobre { margin-bottom: 4px; font-size: .68rem; }
+    .hero h1 { font-size: 1.75rem; }
+    .hero-sub { display: none; }
+    .hero-prova { margin: 8px 0 10px; font-size: .85rem; }
+    .hero-info { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px 2px; }
+    .hero-info::-webkit-scrollbar { display: none; }
+    .hero-info > * { flex: 0 0 auto; }
+    details.pilula-horario[open] { position: static; }
+    .secao-produtos { margin-top: 16px; }
+}
+.selo-top {
+    position: absolute; top: 10px; right: 10px; z-index: 1; padding: 3px 9px; border-radius: 999px;
+    background: var(--cacau-800); color: var(--dourado); font-size: .72rem; font-weight: 800;
+    box-shadow: 0 4px 10px -4px rgba(43, 26, 16, .6);
+}
+.aviso-agendado { display: flex; gap: 10px; align-items: flex-start; background: #fff3dc; color: #6b4400; }
+.presentes {
+    margin: 14px 0 4px; padding: 12px 14px; border-radius: 16px; color: #fff;
+    background: linear-gradient(135deg, #1f5a37 0%, #2f7d4a 60%, #3d8f57 100%);
+    box-shadow: var(--sombra);
+}
+.presentes h2 { margin: 0 0 8px; font: 800 1.12rem/1.2 var(--titulo); color: #fff; }
+.presentes h2 small { display: block; font: 500 .8rem/1.3 "Inter", system-ui, sans-serif; color: #d6eedd; }
+.presentes-faixas { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; }
+.presentes-faixas::-webkit-scrollbar { display: none; }
+.presentes .chip-presente { flex: 0 0 auto; padding: 6px 14px; }
+.presentes .chip-presente { background: #fff; color: #1f5a37; border-color: transparent; font-weight: 600; }
+.presentes .chip-presente.ativo { background: var(--dourado); color: var(--cacau-800); }
+.presentes .chip-presente:focus-visible { outline: 3px solid var(--dourado); outline-offset: 2px; }
+.carrinho-entrega { margin: -6px 16px 6px; font-size: .86rem; color: var(--texto-2); }
+.carrinho-entrega strong { color: var(--cacau-700); }
