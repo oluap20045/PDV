@@ -258,6 +258,7 @@ def index():
         return render_template('loja/fechada.html', empresa=emp, proxima=_quando(proxima)), 503
     itens = _vitrine()
     categorias = list(dict.fromkeys(i['categoria'] for i in sorted(itens, key=lambda i: i['ordem_cat'])))
+    categorias.sort(key=lambda c: c == 'Outros')          # "Outros" sempre por último
     pagamentos = PAGAMENTOS
     na_vitrine = {i['id'] for i in itens}
     por_id = {i['id']: i for i in itens}
