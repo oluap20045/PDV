@@ -502,3 +502,7 @@ body.black .vazio, body.black .secao-cabeca { color: #eee; }
 }
 .carrinho-entrega { margin: -6px 16px 6px; font-size: .86rem; color: var(--texto-2); }
 .carrinho-entrega strong { color: var(--cacau-700); }
+@media (min-width: 820px) {
+    /* pílulas e prova social não passam por baixo das fotos do topo */
+    .hero-info, .hero-prova { max-width: calc(100% - 380px); }
+}
