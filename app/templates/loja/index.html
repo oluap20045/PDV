@@ -21,7 +21,7 @@
         <p class="hero-sub">Escolha seus chocolates, faça o pedido em 3 toques e pague só na entrega.</p>
         {% endif %}
         {% if vizinhos %}<p class="hero-prova"><span aria-hidden="true">🏠</span> <strong>{{ vizinhos }} vizinhos</strong> compraram com a gente nos últimos 30 dias</p>{% endif %}
-        {% set vitrine_fotos = itens|selectattr('foto')|map(attribute='foto')|list %}
+        {% set vitrine_fotos = fotos_topo %}
         {% if vitrine_fotos|length >= 3 %}
         <div class="hero-fotos" aria-hidden="true">
             {% for f in vitrine_fotos[:3] %}<span><img src="{{ f }}" alt=""></span>{% endfor %}

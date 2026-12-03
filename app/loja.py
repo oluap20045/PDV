@@ -139,6 +139,23 @@ def _vitrine():
     return itens
 
 
+def fotos_topo(itens, n=3):
+    """Fotos do topo: os mais pedidos, mas de categorias e linhas diferentes (nada de dois Bless lado a lado)."""
+    familia = lambda i: re.sub(r'[^a-z]', '', (i['nome'].split() or [''])[0].lower())
+    escolhidos, cats, fams = [], set(), set()
+    com_foto = [i for i in itens if i['foto']]
+    for exigir_categoria in (True, False):            # 1ª passada: categoria diferente; 2ª: só linha diferente
+        for i in com_foto:
+            if len(escolhidos) == n:
+                break
+            if i in escolhidos or familia(i) in fams or (exigir_categoria and i['categoria'] in cats):
+                continue
+            escolhidos.append(i)
+            cats.add(i['categoria'])
+            fams.add(familia(i))
+    return [i['foto'] for i in escolhidos]
+
+
 def prova_social(dias=30):
     """Quantos clientes diferentes (identificados) compraram nos últimos `dias`: '23 vizinhos compraram'."""
     desde = agora() - timedelta(days=dias)
@@ -270,6 +287,7 @@ def index():
     vizinhos = prova_social()
     return render_template('loja/index.html', empresa=emp, itens=itens, categorias=categorias, pagamentos=pagamentos,
                            combos=combos, regras_qtd=regras_qtd, presentes=presentes_natal(itens),
+                           fotos_topo=fotos_topo(itens),
                            vizinhos=vizinhos if vizinhos >= 5 else 0,
                            agendado=_quando(agendado) if agendado else None,
                            entrega=entrega_texto(emp, agendado))
