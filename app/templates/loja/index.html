@@ -99,13 +99,13 @@
         {% if categorias|length > 1 %}
         <nav class="categorias" aria-label="Categorias">
             <button type="button" class="chip ativo" data-cat="">Tudo</button>
-            {% for f in presentes %}<button type="button" class="chip chip-presente" data-ate="{{ f.ate }}">🎄 Presente até R$ {{ f.ate }}</button>{% endfor %}
+            {% for f in presentes %}<button type="button" class="chip chip-presente" data-ate="{{ f.ate }}" aria-label="Presentes até R$ {{ f.ate }}">🎄 até R$ {{ f.ate }}</button>{% endfor %}
             {% for c in categorias %}<button type="button" class="chip" data-cat="{{ c }}">{{ c }}</button>{% endfor %}
             <button type="button" class="chip chip-combo ativo" id="chip-combo" hidden></button>
         </nav>
         {% else %}
         <nav class="categorias" aria-label="Filtro"><button type="button" class="chip" data-cat="">Tudo</button>
-            {% for f in presentes %}<button type="button" class="chip chip-presente" data-ate="{{ f.ate }}">🎄 Presente até R$ {{ f.ate }}</button>{% endfor %}
+            {% for f in presentes %}<button type="button" class="chip chip-presente" data-ate="{{ f.ate }}" aria-label="Presentes até R$ {{ f.ate }}">🎄 até R$ {{ f.ate }}</button>{% endfor %}
             <button type="button" class="chip chip-combo ativo" id="chip-combo" hidden></button></nav>
         {% endif %}
 

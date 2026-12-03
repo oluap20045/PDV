@@ -506,3 +506,7 @@ body.black .vazio, body.black .secao-cabeca { color: #eee; }
     /* pílulas e prova social não passam por baixo das fotos do topo */
     .hero-info, .hero-prova { max-width: calc(100% - 380px); }
 }
+@media (min-width: 700px) {
+    /* com mouse não dá para arrastar de lado: no computador os filtros quebram linha e ficam todos à vista */
+    .categorias { flex-wrap: wrap; overflow-x: visible; }
+}
