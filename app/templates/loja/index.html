@@ -117,12 +117,12 @@
                     {% if i.de and not i.promo %}<span class="selo-combo selo-black">−{{ ((1 - i.preco / i.de) * 100)|int }}%</span>
                     {% elif i.promo %}<span class="selo-combo selo-promo">Promoção</span>
                     {% else %}{% for c in combos if c.id in i.combos and not c.promocao %}{% if loop.first %}<span class="selo-combo">{{ c.quantidade }} por {{ reais(c.preco) }}</span>{% endif %}{% endfor %}{% endif %}
-                    {% if i.top %}<span class="selo-top">⭐ Mais pedido</span>{% endif %}
                     {% if i.poucos %}<span class="selo-poucos">{{ 'Última unidade!' if i.max == 1 else 'Últimas unidades' }}</span>{% endif %}
                     {% if i.foto %}<img src="{{ i.foto }}" alt="{{ i.nome }}" loading="lazy">
                     {% else %}<span aria-hidden="true">🍫</span>{% endif %}
                 </div>
                 <div class="produto-info">
+                    {% if i.top %}<span class="tag-top">⭐ Mais pedido</span>{% endif %}
                     <h3>{{ i.nome }}</h3>
                     {% if i.descricao %}<p class="desc">{{ i.descricao }}</p>{% endif %}
                     <div class="produto-rodape">

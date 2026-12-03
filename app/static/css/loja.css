@@ -488,11 +488,8 @@ body.black .vazio, body.black .secao-cabeca { color: #eee; }
     details.pilula-horario[open] { position: static; }
     .secao-produtos { margin-top: 16px; }
 }
-.selo-top {
-    position: absolute; top: 10px; right: 10px; z-index: 1; padding: 3px 9px; border-radius: 999px;
-    background: var(--cacau-800); color: var(--dourado); font-size: .72rem; font-weight: 800;
-    box-shadow: 0 4px 10px -4px rgba(43, 26, 16, .6);
-}
+.tag-top { display: inline-block; align-self: flex-start; margin-bottom: 4px; padding: 2px 8px; border-radius: 999px;
+    background: var(--cacau-800); color: var(--dourado); font-size: .72rem; font-weight: 800; }
 .aviso-agendado { display: flex; gap: 10px; align-items: flex-start; background: #fff3dc; color: #6b4400; }
 .categorias .chip-presente { background: #2f7d4a; color: #fff; border-color: #2f7d4a; }
 .categorias .chip-presente.ativo { background: #1f5a37; border-color: #1f5a37; box-shadow: 0 0 0 2px var(--dourado); }
